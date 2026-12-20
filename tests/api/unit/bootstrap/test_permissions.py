@@ -33,6 +33,8 @@ NEEDED_ROLE = {
     ("get", "/v1/teams/{team_id}"): MEMBER,
     ("get", "/v1/teams/{team_id}/dashboard"): MEMBER,
     ("post", "/v1/teams/{team_id}/sprints"): ADMIN,
+    ("put", "/v1/teams/{team_id}/mode"): ADMIN,
+    ("get", "/v1/teams/{team_id}/mode-changes"): ADMIN,
     ("get", "/v1/teams/{team_id}/sprints/active"): MEMBER,
     ("put", "/v1/teams/{team_id}/sprints/active"): ADMIN,
     # A member, and on top of it a participant of the daily: a rule of the use case (AGI-59).

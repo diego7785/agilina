@@ -9,6 +9,7 @@ from httpx import ASGITransport, AsyncClient
 from agilina_api.bootstrap.app import create_app
 from agilina_api.shared.presentation.http.access import get_authenticated_users, get_team_access
 from agilina_api.teams.application.commands.change_member_role import ChangeMemberRoleHandler
+from agilina_api.teams.application.commands.change_team_mode import ChangeTeamModeHandler
 from agilina_api.teams.application.commands.create_team_as_admin import CreateTeamAsAdminHandler
 from agilina_api.teams.application.commands.reconfigure_sprint import ReconfigureSprintHandler
 from agilina_api.teams.application.commands.remove_member import RemoveMemberHandler
@@ -17,7 +18,9 @@ from agilina_api.teams.application.dtos import MemberContact, MemberRecord, Team
 from agilina_api.teams.application.queries.get_active_sprint import GetActiveSprintHandler
 from agilina_api.teams.application.queries.get_team import GetTeamHandler
 from agilina_api.teams.application.queries.get_team_dashboard import GetTeamDashboardHandler
+from agilina_api.teams.application.queries.get_team_mode import GetTeamModeHandler
 from agilina_api.teams.application.queries.get_team_user import GetTeamUserHandler
+from agilina_api.teams.application.queries.list_mode_changes import ListModeChangesHandler
 from agilina_api.teams.application.queries.list_my_teams import ListMyTeamsHandler
 from agilina_api.teams.application.queries.list_team_members import ListTeamMembersHandler
 from agilina_api.teams.presentation.http import dependencies as deps
@@ -28,6 +31,7 @@ from tests.api.doubles import (
     FakeAuthenticatedUsers,
     FakeClock,
     FakeMemberContacts,
+    FakeModeChangeQueries,
     FakeSprintQueries,
     FakeTeamAccess,
     FakeTeamQueries,
@@ -98,6 +102,7 @@ class Api:
                 self.carla: MemberContact(full_name="Carla Ruiz", email="carla@example.test"),
             }
         )
+        mode_changes = FakeModeChangeQueries(self.members_uow.mode_changes)
         access = FakeTeamAccess(
             {
                 (self.atlas, self.ana): TeamRole.ADMIN,
@@ -134,6 +139,15 @@ class Api:
             deps.get_remove_member_handler: RemoveMemberHandler(
                 lambda: self.members_uow, FakeClock()
             ),
+            deps.get_change_team_mode_handler: ChangeTeamModeHandler(
+                lambda: self.members_uow, self.clock, new_id=next_id
+            ),
+            deps.get_get_team_mode_handler: GetTeamModeHandler(
+                FakeTeamQueries(views=self.queries.views, stored_teams=self.members_uow.teams),
+                mode_changes,
+                contacts,
+            ),
+            deps.get_list_mode_changes_handler: ListModeChangesHandler(mode_changes, contacts),
             get_authenticated_users: users,
             get_team_access: access,
         }

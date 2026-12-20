@@ -16,6 +16,7 @@ from agilina_api.teams.domain.errors import (
     InvalidTimeZoneError,
     LastAdminError,
     MemberNotFoundError,
+    ModeChangeDuringActiveSprintError,
     NoActiveSprintError,
     NoDailyParticipantsError,
     RoleChangeDuringActiveSprintError,
@@ -33,7 +34,9 @@ class TeamsErrors:
     )
     LAST_ADMIN = ApiError(409, "last_admin", "The team cannot be left without an admin.")
     SPRINT_IN_PROGRESS = ApiError(
-        409, "sprint_in_progress", "Roles do not change while a sprint is in progress."
+        409,
+        "sprint_in_progress",
+        "The team's settings do not change while a sprint is in progress.",
     )
     SPRINT_ENDS_BEFORE_START = ApiError(
         422, "sprint_ends_before_start", "The sprint's end date is before its start date."
@@ -63,6 +66,7 @@ TEAMS_ERRORS: tuple[ErrorMapping, ...] = (
     ErrorMapping(MemberNotFoundError, TeamsErrors.MEMBER_NOT_FOUND),
     ErrorMapping(LastAdminError, TeamsErrors.LAST_ADMIN),
     ErrorMapping(RoleChangeDuringActiveSprintError, TeamsErrors.SPRINT_IN_PROGRESS),
+    ErrorMapping(ModeChangeDuringActiveSprintError, TeamsErrors.SPRINT_IN_PROGRESS),
     ErrorMapping(NoActiveSprintError, SharedErrors.NO_ACTIVE_SPRINT),
     ErrorMapping(SprintEndsBeforeStartError, TeamsErrors.SPRINT_ENDS_BEFORE_START),
     ErrorMapping(InvalidTimeZoneError, TeamsErrors.INVALID_TIME_ZONE),
