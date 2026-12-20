@@ -11,6 +11,7 @@ from agilina_api.teams.domain.events import (
     MemberJoinedTeam,
     MemberRemovedFromTeam,
     MemberRoleChanged,
+    TeamModeChanged,
 )
 from agilina_api.teams.domain.member_rules import is_last_admin
 from agilina_api.teams.domain.team.membership import Membership
@@ -169,6 +170,26 @@ class Team(AggregateRoot[UUID]):
         self._record(
             MemberRoleChanged(
                 occurred_at=now, team_id=self.id, user_id=user_id, previous_role=previous, role=role
+            )
+        )
+
+    def change_mode(self, *, mode: OperationMode, changed_by: UUID, now: datetime) -> None:
+        """Move the team to ``mode`` (HU-11). The mode it already has changes nothing.
+
+        Whether a sprint is in progress is not known here (the sprint is not part of this
+        aggregate): the use case refuses before it gets to this point.
+        """
+        previous = self._mode
+        if previous is mode:
+            return
+        self._mode = mode
+        self._record(
+            TeamModeChanged(
+                occurred_at=now,
+                team_id=self.id,
+                changed_by=changed_by,
+                previous_mode=previous,
+                mode=mode,
             )
         )
 

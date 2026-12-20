@@ -1,5 +1,6 @@
 """Teams API: create a team, list the authenticated user's teams and read one (HU-05), configure
-its active sprint (HU-07) and read what its dashboard shows (HU-12).
+its active sprint (HU-07), read what its dashboard shows (HU-12) and change its mode and read
+the history of that (HU-11).
 
 Every route needs an authenticated user, and that user is always the one behind the
 access token (``current_user_id``), never one named in the body. A route about one team
@@ -20,6 +21,10 @@ from agilina_api.shared.presentation.http.access import (
 )
 from agilina_api.shared.presentation.http.api_error import SharedErrors
 from agilina_api.shared.presentation.http.error_schema import errors_of
+from agilina_api.teams.application.commands.change_team_mode import (
+    ChangeTeamMode,
+    ChangeTeamModeHandler,
+)
 from agilina_api.teams.application.commands.create_team_as_admin import (
     CreateTeamAsAdmin,
     CreateTeamAsAdminHandler,
@@ -38,13 +43,21 @@ from agilina_api.teams.application.queries.get_team_dashboard import (
     GetTeamDashboard,
     GetTeamDashboardHandler,
 )
+from agilina_api.teams.application.queries.get_team_mode import GetTeamMode, GetTeamModeHandler
+from agilina_api.teams.application.queries.list_mode_changes import (
+    ListModeChanges,
+    ListModeChangesHandler,
+)
 from agilina_api.teams.application.queries.list_my_teams import ListMyTeams, ListMyTeamsHandler
 from agilina_api.teams.domain.errors import NoActiveSprintError
 from agilina_api.teams.presentation.http.dependencies import (
+    get_change_team_mode_handler,
     get_create_team_as_admin_handler,
     get_get_active_sprint_handler,
     get_get_team_dashboard_handler,
     get_get_team_handler,
+    get_get_team_mode_handler,
+    get_list_mode_changes_handler,
     get_list_my_teams_handler,
     get_reconfigure_sprint_handler,
     get_start_sprint_handler,
@@ -53,17 +66,22 @@ from agilina_api.teams.presentation.http.errors import TeamsErrors
 from agilina_api.teams.presentation.http.presenters import (
     present_active_sprint,
     present_created,
+    present_mode_change,
     present_my_team,
     present_team,
     present_team_dashboard,
+    present_team_mode,
 )
 from agilina_api.teams.presentation.http.schemas import (
     ActiveSprintResponse,
+    ChangeTeamModeRequest,
     CreatedTeamResponse,
     CreateTeamRequest,
+    ModeChangeResponse,
     MyTeamResponse,
     SprintRequest,
     TeamDashboardResponse,
+    TeamModeResponse,
     TeamResponse,
 )
 from agilina_shared.enums import Language, OperationMode, TeamRole
@@ -317,3 +335,58 @@ async def reconfigure_sprint(
         )
     )
     return await _active_sprint(active_sprint, team.team_id)
+
+
+@router.put(
+    "/{team_id}/mode",
+    response_model=TeamModeResponse,
+    summary="Change the team's mode",
+    description=(
+        "Moves the team to `support` (a human Scrum Master approves Agilina's actions) or "
+        "`autonomous` (Agilina acts and only reports). The label of the admin follows the mode: "
+        "`scrum_master` in support, `admin` in autonomous. The mode does not change while the "
+        "team has a sprint in progress (`sprint_in_progress`); nothing changes then. Asking for "
+        "the mode the team already has changes nothing and is not recorded. Every change is "
+        "recorded with its instant and the admin who made it (`GET …/mode-changes`). The body is "
+        "the mode the team has now, with the user's label and the last change. Only an admin of "
+        "the team may do it. A body with an unknown field or an unknown mode answers "
+        "`422 validation_error`."
+    ),
+    responses=errors_of(
+        *SIGNED_IN,
+        SharedErrors.VALIDATION,
+        *ADMINS_ONLY,
+        SharedErrors.TEAM_NOT_FOUND,
+        TeamsErrors.SPRINT_IN_PROGRESS,
+    ),
+)
+async def change_team_mode(
+    request: ChangeTeamModeRequest,
+    team: TeamContext = Depends(current_team_admin),
+    handler: ChangeTeamModeHandler = Depends(get_change_team_mode_handler),
+    team_mode: GetTeamModeHandler = Depends(get_get_team_mode_handler),
+) -> TeamModeResponse:
+    await handler.handle(
+        ChangeTeamMode(team_id=team.team_id, mode=request.mode, requested_by=team.user_id)
+    )
+    view = await team_mode.handle(GetTeamMode(team_id=team.team_id))
+    return present_team_mode(view, team.role)
+
+
+@router.get(
+    "/{team_id}/mode-changes",
+    response_model=list[ModeChangeResponse],
+    summary="The history of the team's mode",
+    description=(
+        "Every change of the team's mode, the most recent first, with when it happened (UTC), "
+        "who made it and from which mode to which. Empty when the mode never changed. Only an "
+        "admin of the team may read it."
+    ),
+    responses=errors_of(*SIGNED_IN, SharedErrors.VALIDATION, *ADMINS_ONLY),
+)
+async def list_mode_changes(
+    team: TeamContext = Depends(current_team_admin),
+    handler: ListModeChangesHandler = Depends(get_list_mode_changes_handler),
+) -> list[ModeChangeResponse]:
+    views = await handler.handle(ListModeChanges(team_id=team.team_id))
+    return [present_mode_change(view) for view in views]

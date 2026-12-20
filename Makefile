@@ -211,6 +211,9 @@ test-e2e: env ## End-to-end tests in a real browser against the running environm
 	echo "Inviting the admin of the members story (HU-06) to a new team of acme..."; \
 	$(MAKE) --no-print-directory invite tenant=acme team="E2E Integrantes $$run" \
 		email="e2e-admin-$$run@example.test" name="Ada Prueba" lang=es >/dev/null || exit 1; \
+	echo "Inviting the admin of the mode story (HU-11) to a new team of acme..."; \
+	$(MAKE) --no-print-directory invite tenant=acme team="E2E Modo $$run" \
+		email="e2e-modo-$$run@example.test" name="Moda Prueba" lang=es >/dev/null || exit 1; \
 	echo "Creating the Keycloak-only user of the not-active-account story (AGI-123) in acme..."; \
 	$(MAKE) --no-print-directory keycloak-orphan tenant=acme email="e2e-orphan-$$run@example.test" \
 		password="una-clave-bien-larga-1" >/dev/null || exit 1; \

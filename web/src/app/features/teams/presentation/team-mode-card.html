@@ -1,0 +1,70 @@
+<section
+  class="mt-6 rounded-xl border border-border bg-surface p-6 shadow-sm"
+  data-testid="mode-settings"
+  *transloco="let t; prefix: 'teams.settings.mode'; currentLang as language"
+>
+  <h2 class="font-display text-lg font-semibold">{{ t('title') }}</h2>
+  <p class="mt-1 text-sm text-muted">{{ t('description') }}</p>
+
+  @if (ready()) {
+    <div class="mt-4 flex flex-wrap items-center gap-3">
+      <span class="text-sm font-medium" id="mode-support-label">{{ t('support') }}</span>
+      <button
+        type="button"
+        role="switch"
+        class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+        [class.bg-accent]="mode() === 'autonomous'"
+        [class.bg-border]="mode() !== 'autonomous'"
+        data-testid="mode-switch"
+        [attr.aria-checked]="mode() === 'autonomous'"
+        [attr.aria-label]="t('switch_label')"
+        [attr.aria-describedby]="locked() ? 'mode-locked' : null"
+        [disabled]="disabled()"
+        (click)="toggle()"
+      >
+        <span
+          class="inline-block size-5 rounded-full bg-surface shadow transition-transform"
+          [class.translate-x-5]="mode() === 'autonomous'"
+          [class.translate-x-0.5]="mode() !== 'autonomous'"
+          aria-hidden="true"
+        ></span>
+      </button>
+      <span class="text-sm font-medium" id="mode-autonomous-label">{{ t('autonomous') }}</span>
+    </div>
+    <p class="mt-2 text-sm text-muted" data-testid="mode-current">
+      {{ t('current.' + mode()) }}
+    </p>
+    @if (locked()) {
+      <p id="mode-locked" class="mt-2 text-sm text-muted" data-testid="mode-locked">
+        {{ t('locked') }}
+      </p>
+    }
+  } @else if (loading()) {
+    <p role="status" class="mt-4 text-sm text-muted">{{ t('loading') }}</p>
+  } @else if (failed()) {
+    <p role="alert" class="mt-4 text-sm text-danger">{{ t('failed') }}</p>
+  }
+
+  @if (history(); as changes) {
+    <h3 class="mt-6 text-sm font-semibold">{{ t('history.title') }}</h3>
+    @if (changes.length === 0) {
+      <p class="mt-2 text-sm text-muted" data-testid="mode-history-empty">
+        {{ t('history.empty') }}
+      </p>
+    } @else {
+      <ul class="mt-2 divide-y divide-border text-sm" data-testid="mode-history">
+        @for (change of changes; track change.changedAt) {
+          <li class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">
+            <span data-testid="mode-history-change">
+              {{ t('history.change', { from: t(change.previousMode), to: t(change.mode) }) }}
+            </span>
+            <span class="text-muted" data-testid="mode-history-who">
+              {{ change.changedBy?.fullName ?? t('history.unknown_user') }} ·
+              {{ formatWhen(change.changedAt, language) }}
+            </span>
+          </li>
+        }
+      </ul>
+    }
+  }
+</section>

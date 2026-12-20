@@ -168,6 +168,15 @@ def create_app() -> FastAPI:
         teams_dependencies.get_change_member_role_handler: from_container(
             lambda container: container.change_member_role
         ),
+        teams_dependencies.get_change_team_mode_handler: from_container(
+            lambda container: container.change_team_mode
+        ),
+        teams_dependencies.get_get_team_mode_handler: from_container(
+            lambda container: container.get_team_mode
+        ),
+        teams_dependencies.get_list_mode_changes_handler: from_container(
+            lambda container: container.list_mode_changes
+        ),
         teams_dependencies.get_remove_member_handler: from_container(
             lambda container: container.remove_member
         ),

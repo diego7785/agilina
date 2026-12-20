@@ -46,6 +46,8 @@ token que falta o no vale recibe `401 not_authenticated`.
 | Configurar el sprint del equipo | `POST /v1/teams/{team_id}/sprints` | admin | ❌ | ✅ |
 | Ver el sprint activo | `GET /v1/teams/{team_id}/sprints/active` | miembro | ✅ | ✅ |
 | Editar el sprint activo | `PUT /v1/teams/{team_id}/sprints/active` | admin | ❌ | ✅ |
+| Cambiar el modo del equipo | `PUT /v1/teams/{team_id}/mode` | admin | ❌ | ✅ |
+| Ver el historial de cambios de modo | `GET /v1/teams/{team_id}/mode-changes` | admin | ❌ | ✅ |
 | Entrar a la sala de la daily de hoy (token de LiveKit) ¹ | `POST /v1/teams/{team_id}/dailies/current/token` | miembro | ✅ | ✅ |
 | Ver a los convocados de la daily en curso (nombre y correo) ² | `GET /v1/teams/{team_id}/dailies/current/participants` | miembro | ✅ | ✅ |
 
@@ -81,5 +83,4 @@ personas y están en la matriz.
 ## Acciones planeadas
 
 Cuando existan, se agregan aquí y al inventario de la prueba. Hoy se prevé que sean del administrador:
-cerrar el sprint (HU-10), cambiar el modo (HU-11) y aprobar las acciones de
-Agilina en modo soporte.
+cerrar el sprint (HU-10) y aprobar las acciones de Agilina en modo soporte.

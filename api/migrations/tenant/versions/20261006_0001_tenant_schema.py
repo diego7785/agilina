@@ -325,9 +325,27 @@ UPGRADE = [
     "'What happened in a ceremony, in the order the worker saw it (position, from 0).'",
     "COMMENT ON COLUMN ceremony_event.user_id IS "
     "'The participant the event is about (a turn); NULL for the ceremony itself.'",
+    # -------------------------------------------------------------- audit_log --
+    """
+    CREATE TABLE audit_log (
+        id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        team_id         UUID REFERENCES team(id)     ON DELETE CASCADE,
+        actor_user_id   UUID REFERENCES app_user(id) ON DELETE SET NULL,
+        action          TEXT        NOT NULL,
+        entity_type     TEXT        NOT NULL,
+        entity_id       UUID,
+        metadata        JSONB       NOT NULL DEFAULT '{}'::jsonb,
+        occurred_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
+    "COMMENT ON COLUMN audit_log.actor_user_id IS "
+    "'NULL = the system (scheduler, agent in autonomous mode) or an account that no longer "
+    "exists.'",
+    "CREATE INDEX audit_log_team_idx ON audit_log (team_id, occurred_at DESC)",
 ]
 
 DOWNGRADE = [
+    "DROP TABLE audit_log",
     "DROP TABLE ceremony_event",
     "DROP TABLE transcript_segment",
     "DROP TABLE ceremony_result",

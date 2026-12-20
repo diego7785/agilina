@@ -238,6 +238,10 @@
     </div>
   }
 
+  @if (members() !== null) {
+    <agl-team-mode-card [teamId]="teamId()" (changed)="modeChanged()" />
+  }
+
   @if (inviting()) {
     <agl-invite-member-dialog
       [teamId]="teamId()"

@@ -13,6 +13,7 @@ import { problemMessageKey } from './problem-message';
 import { RemoveMemberDialog } from './remove-member-dialog';
 import { SettingsNoAccess } from './settings-no-access';
 import { SettingsTabs } from './settings-tabs';
+import { TeamModeCard } from './team-mode-card';
 import { UserDetailDialog } from './user-detail-dialog';
 import { TeamMembersFacade } from '../application/team-members.facade';
 import { TeamShellFacade } from '../application/team-shell.facade';
@@ -39,6 +40,7 @@ import { type InvitationOutcome, type TeamMember } from '../domain/team-member';
     RemoveMemberDialog,
     SettingsNoAccess,
     SettingsTabs,
+    TeamModeCard,
     UserDetailDialog,
   ],
   providers: [TeamMembersFacade, TeamShellFacade],
@@ -89,6 +91,11 @@ export class TeamSettingsPage implements OnInit {
    */
   protected roleNoteOf(member: TeamMember): 'last_admin' | null {
     return member.roleChangeBlockedBy === 'last_admin' ? 'last_admin' : null;
+  }
+
+  /** The mode changed: how the top bar calls me depends on it. */
+  protected modeChanged(): void {
+    this.shell.refresh();
   }
 
   protected openInvitation(): void {

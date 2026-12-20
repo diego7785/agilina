@@ -7,6 +7,7 @@ import { Notifier } from '@core/notifications/notifier';
 import { ShellContext } from '@core/shell/shell-context';
 import { provideTestI18n } from '@testing/i18n';
 import { aTeam } from '@testing/team';
+import { provideStubTeamMode } from '@testing/team-mode';
 import { provideTestTenant } from '@testing/tenant';
 
 import { TeamSettingsPage } from './team-settings-page';
@@ -177,6 +178,7 @@ describe('TeamSettingsPage', () => {
         ),
         { provide: UsersPort, useValue: port },
         { provide: TeamsPort, useClass: FakeTeamsPort },
+        provideStubTeamMode(),
       ],
     });
     harness = await RouterTestingHarness.create();

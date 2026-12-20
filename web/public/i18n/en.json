@@ -233,6 +233,36 @@
         "label": "Settings sections",
         "team": "Team",
         "sprint": "Sprint"
+      },
+      "mode": {
+        "title": "Agilina's mode",
+        "description": "How much autonomy Agilina has in this team. In support mode a human Scrum Master approves its actions; in autonomous mode it acts and only reports.",
+        "support": "Support",
+        "autonomous": "Autonomous",
+        "switch_label": "Autonomous mode",
+        "current": {
+          "support": "Agilina asks for approval before running actions that affect other people.",
+          "autonomous": "Agilina runs the actions and only reports."
+        },
+        "locked": "You cannot change the mode while a sprint is active. Close the sprint to change it.",
+        "loading": "Loading the mode…",
+        "failed": "The team's mode could not be loaded.",
+        "saved": {
+          "support": "The team is now in support mode.",
+          "autonomous": "The team is now in autonomous mode."
+        },
+        "problems": {
+          "not_authenticated": "Your session is not valid or has expired. Sign in again.",
+          "forbidden": "Only a team administrator can change the mode.",
+          "sprint_in_progress": "The mode cannot change while the team has an active sprint.",
+          "unavailable": "The mode could not be changed. Try again."
+        },
+        "history": {
+          "title": "Change history",
+          "empty": "The mode has not changed yet.",
+          "change": "From {{ from }} to {{ to }}",
+          "unknown_user": "Unknown person"
+        }
       }
     },
     "sprint": {

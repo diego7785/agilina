@@ -5,8 +5,11 @@ from uuid import UUID
 from agilina_api.teams.application.dtos import (
     ActiveSprintView,
     MemberView,
+    ModeChanger,
+    ModeChangeView,
     TeamDashboardView,
     TeamMembersList,
+    TeamModeView,
     TeamView,
     UserTeamView,
 )
@@ -17,11 +20,14 @@ from agilina_api.teams.presentation.http.schemas import (
     DashboardSprintResponse,
     DashboardTeamResponse,
     MeResponse,
+    ModeChangeResponse,
+    ModeChangerResponse,
     MyTeamResponse,
     NextCeremonyResponse,
     RoleOptionResponse,
     SprintDayResponse,
     TeamDashboardResponse,
+    TeamModeResponse,
     TeamResponse,
     UserInTeamResponse,
     UsersInTeamResponse,
@@ -140,4 +146,29 @@ def present_team_dashboard(view: TeamDashboardView, role: TeamRole) -> TeamDashb
             else None
         ),
         can_configure=role == TeamRole.ADMIN,
+    )
+
+
+def _present_changer(changer: ModeChanger | None) -> ModeChangerResponse | None:
+    if changer is None:
+        return None
+    return ModeChangerResponse(id=changer.user_id, full_name=changer.full_name)
+
+
+def present_team_mode(view: TeamModeView, role: TeamRole) -> TeamModeResponse:
+    return TeamModeResponse(
+        team_id=view.team_id,
+        mode=view.mode,
+        label=role_label(role, view.mode),
+        changed_at=view.changed_at,
+        changed_by=_present_changer(view.changed_by),
+    )
+
+
+def present_mode_change(view: ModeChangeView) -> ModeChangeResponse:
+    return ModeChangeResponse(
+        previous_mode=view.previous_mode,
+        mode=view.mode,
+        changed_at=view.changed_at,
+        changed_by=_present_changer(view.changed_by),
     )

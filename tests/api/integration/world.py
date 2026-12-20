@@ -26,6 +26,7 @@ from agilina_api.identity.infrastructure.persistence.unit_of_work import (
 from agilina_api.identity.infrastructure.persistence.user_contacts import SqlUserContacts
 from agilina_api.shared.application.ports import EmailRenderer
 from agilina_api.teams.application.commands.change_member_role import ChangeMemberRoleHandler
+from agilina_api.teams.application.commands.change_team_mode import ChangeTeamModeHandler
 from agilina_api.teams.application.commands.create_team import CreateTeam, CreateTeamHandler
 from agilina_api.teams.application.commands.reconfigure_sprint import ReconfigureSprintHandler
 from agilina_api.teams.application.commands.remove_member import RemoveMemberHandler
@@ -33,6 +34,9 @@ from agilina_api.teams.application.commands.start_sprint import StartSprintHandl
 from agilina_api.teams.application.queries.get_active_sprint import GetActiveSprintHandler
 from agilina_api.teams.application.queries.get_team_user import GetTeamUserHandler
 from agilina_api.teams.application.queries.list_team_members import ListTeamMembersHandler
+from agilina_api.teams.infrastructure.persistence.sql_mode_change_queries import (
+    SqlModeChangeQueries,
+)
 from agilina_api.teams.infrastructure.persistence.sql_sprint_queries import SqlSprintQueries
 from agilina_api.teams.infrastructure.persistence.team_queries import SqlTeamQueries
 from agilina_api.teams.infrastructure.persistence.unit_of_work import teams_unit_of_work_factory
@@ -97,6 +101,8 @@ class World:
         )
         self.change_role = ChangeMemberRoleHandler(teams_uow, self.clock)
         self.remove = RemoveMemberHandler(teams_uow, self.clock)
+        self.change_mode = ChangeTeamModeHandler(teams_uow, self.clock)
+        self.mode_changes = SqlModeChangeQueries(session_factory)
         self.start_sprint = StartSprintHandler(teams_uow)
         self.reconfigure_sprint = ReconfigureSprintHandler(teams_uow)
         self.active_sprint = GetActiveSprintHandler(SqlSprintQueries(session_factory), self.clock)

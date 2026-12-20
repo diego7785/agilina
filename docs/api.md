@@ -81,7 +81,7 @@ Toda respuesta de error lleva `Cache-Control: no-store`.
 | 404 | `team_not_found` | El equipo no existe | — |
 | 404 | `member_not_found` | La persona no es miembro activo del equipo: nunca lo fue o ya la retiraron | — |
 | 409 | `last_admin` | El cambio dejaría al equipo sin admin: a su único admin no se le baja el rol ni se le retira, tampoco por su propia mano | — |
-| 409 | `sprint_in_progress` | El equipo tiene un sprint en curso: los roles no cambian mientras dure | — |
+| 409 | `sprint_in_progress` | El equipo tiene un sprint en curso: ni los roles ni el modo cambian mientras dure | — |
 | 409 | `no_active_sprint` | El equipo no tiene un sprint activo | — |
 | 409 | `active_sprint_exists` | El equipo ya tiene un sprint activo: se edita, no se crea otro | — |
 | 422 | `sprint_ends_before_start` | La fecha de fin del sprint es anterior a la de inicio | — |
@@ -527,6 +527,57 @@ guarda y participantes con su orden. El sprint sigue activo. Solo para los admin
 | 422 | error `validation_error` | `team_id` no es un UUID, falta un campo, una fecha o un `user_id` no es válido, `daily_time` no trae desfase o hay un campo desconocido (`number` incluido) |
 | 422 | error `sprint_ends_before_start` / `invalid_time_zone` | El fin es anterior al inicio, o la zona no es una zona IANA conocida; nada cambia |
 | 422 | error `no_daily_participants` / `duplicate_daily_participant` / `daily_participant_not_a_member` | La daily no tiene participantes, uno se repite o uno no es miembro activo del equipo; nada cambia |
+| 500 | error `internal_error` | Fallo inesperado |
+
+## Modo del equipo
+
+El modo es un atributo del equipo: `support` (un Scrum Master humano aprueba lo que hace Agilina) o
+`autonomous` (Agilina actúa e informa). Lo único que cambia la etiqueta del rol: el admin se muestra
+como `scrum_master` en soporte y como `admin` en autónomo; los permisos son los mismos. Cada cambio
+queda registrado en `audit_log` (`team.mode_changed`) con su instante y el admin que lo hizo (HU-11).
+
+### `PUT /v1/teams/{team_id}/mode`
+
+Cambia el modo del equipo. Solo para los admins del equipo. Cuerpo: `{mode}` (`support` o
+`autonomous`; una etiqueta como `scrum_master` no es un modo; un campo desconocido se rechaza). No
+cambia mientras el equipo tiene un sprint en curso. Pedir el modo que ya tiene no cambia nada ni deja
+registro. El modo y su registro se guardan en una sola transacción.
+
+| Estado | Cuerpo | Cuándo |
+| --- | --- | --- |
+| 200 | `{team_id, mode, label, changed_at, changed_by: {id, full_name}}` | Modo cambiado (o ya era ese). `label` es la etiqueta de quien pregunta con el modo nuevo; `changed_at` y `changed_by` son los del último cambio, `null` si el modo nunca cambió; `full_name` es `null` si esa cuenta ya no existe |
+| 400 / 404 | error `tenant_required` / `tenant_not_found` | Tenant ausente o inválido |
+| 401 | error `not_authenticated` | Sin token, o no es válido |
+| 403 | error `account_not_active` | Token válido de alguien que no es usuario activo de la organización |
+| 403 | error `not_a_team_member` / `not_a_team_admin` | No es miembro del equipo, o lo es pero no es admin |
+| 404 | error `team_not_found` | El equipo dejó de existir entre la verificación de acceso y el cambio (solo una carrera) |
+| 409 | error `sprint_in_progress` | El equipo tiene un sprint en curso, también si el modo pedido es el que ya tiene; nada cambia |
+| 422 | error `validation_error` | `team_id` no es un UUID, falta `mode`, el modo no existe o hay un campo desconocido |
+| 500 | error `internal_error` | Fallo inesperado |
+
+```json
+{
+  "team_id": "6f1c2d3e-0000-4000-8000-000000000001",
+  "mode": "autonomous",
+  "label": "admin",
+  "changed_at": "2026-12-20T15:04:05Z",
+  "changed_by": {"id": "a1b2c3d4-0000-4000-8000-000000000002", "full_name": "Angélica Muñoz"}
+}
+```
+
+### `GET /v1/teams/{team_id}/mode-changes`
+
+El historial de cambios de modo, el más reciente primero. Solo para los admins del equipo. Sin
+paginación: el modo solo cambia entre sprints.
+
+| Estado | Cuerpo | Cuándo |
+| --- | --- | --- |
+| 200 | `[{previous_mode, mode, changed_at, changed_by: {id, full_name} \| null}]` (vacía si el modo nunca cambió) | El usuario es admin del equipo. `changed_by` es `null` si la cuenta se borró; `full_name` es `null` si ya no existe en identidad |
+| 400 / 404 | error `tenant_required` / `tenant_not_found` | Tenant ausente o inválido |
+| 401 | error `not_authenticated` | Sin token, o no es válido |
+| 403 | error `account_not_active` | Token válido de alguien que no es usuario activo de la organización |
+| 403 | error `not_a_team_member` / `not_a_team_admin` | No es miembro del equipo, o lo es pero no es admin |
+| 422 | error `validation_error` | `team_id` no es un UUID |
 | 500 | error `internal_error` | Fallo inesperado |
 
 ## Sala de la daily

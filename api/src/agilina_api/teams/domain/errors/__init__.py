@@ -12,6 +12,9 @@ from agilina_api.teams.domain.errors.invalid_team_name_error import InvalidTeamN
 from agilina_api.teams.domain.errors.invalid_time_zone_error import InvalidTimeZoneError
 from agilina_api.teams.domain.errors.last_admin_error import LastAdminError
 from agilina_api.teams.domain.errors.member_not_found_error import MemberNotFoundError
+from agilina_api.teams.domain.errors.mode_change_during_active_sprint_error import (
+    ModeChangeDuringActiveSprintError,
+)
 from agilina_api.teams.domain.errors.no_active_sprint_error import NoActiveSprintError
 from agilina_api.teams.domain.errors.no_daily_participants_error import NoDailyParticipantsError
 from agilina_api.teams.domain.errors.role_change_during_active_sprint_error import (
@@ -31,6 +34,7 @@ __all__ = [
     "InvalidTimeZoneError",
     "LastAdminError",
     "MemberNotFoundError",
+    "ModeChangeDuringActiveSprintError",
     "NoActiveSprintError",
     "NoDailyParticipantsError",
     "RoleChangeDuringActiveSprintError",

@@ -7,6 +7,7 @@ daily's time (a UTC anchor plus its capture time zone, AD-31) and the participan
 order.
 """
 
+from agilina_api.teams.infrastructure.persistence.orm_models.audit_log_row import AuditLogRow
 from agilina_api.teams.infrastructure.persistence.orm_models.sprint_participant_row import (
     SprintParticipantRow,
 )
@@ -15,6 +16,7 @@ from agilina_api.teams.infrastructure.persistence.orm_models.team_member_row imp
 from agilina_api.teams.infrastructure.persistence.orm_models.team_row import TeamRow
 
 __all__ = [
+    "AuditLogRow",
     "SprintParticipantRow",
     "SprintRow",
     "TeamMemberRow",

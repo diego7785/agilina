@@ -74,6 +74,7 @@ from agilina_api.shared.infrastructure.mail.renderer import JinjaEmailRenderer
 from agilina_api.shared.infrastructure.mail.smtp_mailer import SmtpMailer
 from agilina_api.shared.infrastructure.settings import Settings
 from agilina_api.teams.application.commands.change_member_role import ChangeMemberRoleHandler
+from agilina_api.teams.application.commands.change_team_mode import ChangeTeamModeHandler
 from agilina_api.teams.application.commands.create_team import CreateTeamHandler
 from agilina_api.teams.application.commands.create_team_as_admin import CreateTeamAsAdminHandler
 from agilina_api.teams.application.commands.reconfigure_sprint import ReconfigureSprintHandler
@@ -83,9 +84,14 @@ from agilina_api.teams.application.ports.outbound import TeamQueries
 from agilina_api.teams.application.queries.get_active_sprint import GetActiveSprintHandler
 from agilina_api.teams.application.queries.get_team import GetTeamHandler
 from agilina_api.teams.application.queries.get_team_dashboard import GetTeamDashboardHandler
+from agilina_api.teams.application.queries.get_team_mode import GetTeamModeHandler
 from agilina_api.teams.application.queries.get_team_user import GetTeamUserHandler
+from agilina_api.teams.application.queries.list_mode_changes import ListModeChangesHandler
 from agilina_api.teams.application.queries.list_my_teams import ListMyTeamsHandler
 from agilina_api.teams.application.queries.list_team_members import ListTeamMembersHandler
+from agilina_api.teams.infrastructure.persistence.sql_mode_change_queries import (
+    SqlModeChangeQueries,
+)
 from agilina_api.teams.infrastructure.persistence.sql_sprint_queries import SqlSprintQueries
 from agilina_api.teams.infrastructure.persistence.team_queries import SqlTeamQueries
 from agilina_api.teams.infrastructure.persistence.unit_of_work import teams_unit_of_work_factory
@@ -107,6 +113,9 @@ class Container:
     list_team_members: ListTeamMembersHandler
     get_team_user: GetTeamUserHandler
     change_member_role: ChangeMemberRoleHandler
+    change_team_mode: ChangeTeamModeHandler
+    get_team_mode: GetTeamModeHandler
+    list_mode_changes: ListModeChangesHandler
     remove_member: RemoveMemberHandler
     start_sprint: StartSprintHandler
     reconfigure_sprint: ReconfigureSprintHandler
@@ -169,6 +178,7 @@ def build_container(settings: Settings, tenant: Tenant) -> Container:
     identity_uow = identity_unit_of_work_factory(session_factory, team_membership_factory(clock))
     teams_uow = teams_unit_of_work_factory(session_factory)
     team_queries = SqlTeamQueries(session_factory)
+    mode_change_queries = SqlModeChangeQueries(session_factory)
     sprint_queries = SqlSprintQueries(session_factory)
     get_active_sprint = GetActiveSprintHandler(sprint_queries, clock)
     user_contacts = SqlUserContacts(session_factory)
@@ -220,6 +230,13 @@ def build_container(settings: Settings, tenant: Tenant) -> Container:
         ),
         get_team_user=GetTeamUserHandler(team_queries, IdentityBackedMemberContacts(user_contacts)),
         change_member_role=ChangeMemberRoleHandler(teams_uow, clock),
+        change_team_mode=ChangeTeamModeHandler(teams_uow, clock),
+        get_team_mode=GetTeamModeHandler(
+            team_queries, mode_change_queries, IdentityBackedMemberContacts(user_contacts)
+        ),
+        list_mode_changes=ListModeChangesHandler(
+            mode_change_queries, IdentityBackedMemberContacts(user_contacts)
+        ),
         remove_member=RemoveMemberHandler(teams_uow, clock),
         start_sprint=StartSprintHandler(teams_uow),
         reconfigure_sprint=ReconfigureSprintHandler(teams_uow),
