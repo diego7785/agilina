@@ -233,6 +233,36 @@
         "label": "Secciones de la configuración",
         "team": "Equipo",
         "sprint": "Sprint"
+      },
+      "mode": {
+        "title": "Modo de Agilina",
+        "description": "Cuánta autonomía tiene Agilina en este equipo. En modo soporte un Scrum Master humano aprueba sus acciones; en modo autónomo actúa y solo informa.",
+        "support": "Soporte",
+        "autonomous": "Autónomo",
+        "switch_label": "Modo autónomo",
+        "current": {
+          "support": "Agilina pide aprobación antes de ejecutar acciones que afectan a terceros.",
+          "autonomous": "Agilina ejecuta las acciones y solo informa."
+        },
+        "locked": "No puedes cambiar de modo mientras haya un sprint activo. Cierra el sprint para cambiarlo.",
+        "loading": "Cargando el modo…",
+        "failed": "No se pudo cargar el modo del equipo.",
+        "saved": {
+          "support": "El equipo ahora está en modo soporte.",
+          "autonomous": "El equipo ahora está en modo autónomo."
+        },
+        "problems": {
+          "not_authenticated": "Tu sesión no es válida o expiró. Inicia sesión de nuevo.",
+          "forbidden": "Solo un administrador del equipo puede cambiar el modo.",
+          "sprint_in_progress": "No se puede cambiar el modo mientras el equipo tiene un sprint activo.",
+          "unavailable": "No se pudo cambiar el modo. Inténtalo de nuevo."
+        },
+        "history": {
+          "title": "Historial de cambios",
+          "empty": "Aún no hay cambios de modo.",
+          "change": "De {{ from }} a {{ to }}",
+          "unknown_user": "Persona desconocida"
+        }
       }
     },
     "sprint": {

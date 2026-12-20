@@ -23,9 +23,11 @@ import { SessionLoginAdapter } from '@features/identity/infrastructure/session-l
 import { HealthPort } from '@features/status/application/health.port';
 import { HttpHealthApi } from '@features/status/infrastructure/http-health.api';
 import { SprintsPort } from '@features/teams/application/sprints.port';
+import { TeamModePort } from '@features/teams/application/team-mode.port';
 import { TeamsPort } from '@features/teams/application/teams.port';
 import { UsersPort } from '@features/teams/application/users.port';
 import { HttpSprintsApi } from '@features/teams/infrastructure/http-sprints.api';
+import { HttpTeamModeApi } from '@features/teams/infrastructure/http-team-mode.api';
 import { HttpTeamsApi } from '@features/teams/infrastructure/http-teams.api';
 import { HttpUsersApi } from '@features/teams/infrastructure/http-users.api';
 
@@ -54,6 +56,7 @@ export function createAppConfig(runtimeConfig: RuntimeConfig): ApplicationConfig
       { provide: TeamsPort, useClass: HttpTeamsApi },
       { provide: UsersPort, useClass: HttpUsersApi },
       { provide: SprintsPort, useClass: HttpSprintsApi },
+      { provide: TeamModePort, useClass: HttpTeamModeApi },
       { provide: RoomAccessPort, useClass: HttpRoomAccessApi },
       { provide: RoomPort, useClass: LiveKitRoomAdapter },
       { provide: DailyParticipantsPort, useClass: HttpDailyParticipantsApi },
