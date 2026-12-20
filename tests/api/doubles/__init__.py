@@ -30,6 +30,8 @@ from tests.api.doubles.mail import FakeMailer, FakeRenderer
 from tests.api.doubles.teams import (
     FakeActiveSprints,
     FakeMemberContacts,
+    FakeModeChangeLog,
+    FakeModeChangeQueries,
     FakeSprintQueries,
     FakeTeamQueries,
     FakeTeamsUnitOfWork,
@@ -62,6 +64,8 @@ __all__ = [
     "FakeTeamContactsDirectory",
     "FakeTeamMembership",
     "FakeTeamQueries",
+    "FakeModeChangeLog",
+    "FakeModeChangeQueries",
     "FakeTeamsUnitOfWork",
     "FakeTenantDirectory",
     "FakeTokenGenerator",

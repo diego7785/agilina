@@ -16,6 +16,7 @@ from agilina_api.teams.domain.events import (
     MemberJoinedTeam,
     MemberRemovedFromTeam,
     MemberRoleChanged,
+    TeamModeChanged,
 )
 from agilina_api.teams.domain.team import MembershipStatus, Team
 from agilina_shared.enums import Language, OperationMode, TeamRole
@@ -398,3 +399,29 @@ def test_a_member_cannot_be_removed_twice():
 
     membership = team.membership_of(bruno)
     assert membership is not None and membership.removed_at == NOW + timedelta(hours=1)
+
+
+def test_changing_the_mode_moves_the_team_and_announces_it():
+    team = TeamBuilder().build()
+    admin = next_id()
+
+    team.change_mode(mode=OperationMode.AUTONOMOUS, changed_by=admin, now=NOW)
+
+    assert team.mode is OperationMode.AUTONOMOUS
+    [event] = team.pull_events()
+    assert event == TeamModeChanged(
+        occurred_at=NOW,
+        team_id=team.id,
+        changed_by=admin,
+        previous_mode=OperationMode.SUPPORT,
+        mode=OperationMode.AUTONOMOUS,
+    )
+
+
+def test_asking_for_the_mode_the_team_has_changes_and_announces_nothing():
+    team = TeamBuilder().build()
+
+    team.change_mode(mode=OperationMode.SUPPORT, changed_by=next_id(), now=NOW)
+
+    assert team.mode is OperationMode.SUPPORT
+    assert team.pull_events() == []

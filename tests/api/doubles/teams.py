@@ -2,6 +2,7 @@
 
 import copy
 from collections.abc import Collection
+from dataclasses import replace
 from types import TracebackType
 from typing import Self
 from uuid import UUID
@@ -11,6 +12,7 @@ from agilina_api.teams.application.dtos import (
     ActiveSprintRecord,
     MemberContact,
     MemberRecord,
+    ModeChangeRecord,
     TeamMemberRecords,
     TeamSummary,
     TeamView,
@@ -119,16 +121,40 @@ class FakeMemberContacts:
         return {user_id: self.contacts[user_id] for user_id in user_ids if user_id in self.contacts}
 
 
+class FakeModeChangeLog:
+    """The changes of mode written in the transaction, in the order they were written."""
+
+    def __init__(self) -> None:
+        self.records: list[ModeChangeRecord] = []
+
+    async def record(self, change: ModeChangeRecord) -> None:
+        self.records.append(change)
+
+
+class FakeModeChangeQueries:
+    """The read side of the ``log``: a route that changes the mode and then reads its history
+    sees what was written, most recent first."""
+
+    def __init__(self, log: FakeModeChangeLog | None = None) -> None:
+        self.log = log or FakeModeChangeLog()
+
+    async def list_for_team(self, team_id: UUID) -> tuple[ModeChangeRecord, ...]:
+        mine = [r for r in self.log.records if r.team_id == team_id]
+        return tuple(sorted(mine, key=lambda r: r.changed_at, reverse=True))
+
+
 class FakeTeamsUnitOfWork:
     def __init__(
         self,
         teams: InMemoryTeamRepository | None = None,
         active_sprints: FakeActiveSprints | None = None,
         sprints: InMemorySprintRepository | None = None,
+        mode_changes: FakeModeChangeLog | None = None,
     ) -> None:
         self.teams = teams or InMemoryTeamRepository()
         self.sprints = sprints or InMemorySprintRepository()
         self.active_sprints = active_sprints or FakeActiveSprints()
+        self.mode_changes = mode_changes or FakeModeChangeLog()
         self.committed = False
 
     async def __aenter__(self) -> Self:
@@ -152,7 +178,8 @@ class FakeTeamsUnitOfWork:
 class FakeTeamQueries:
     """Answers with what the test gives it: summaries, views and members by team, teams by
     user, memberships by team and user, the teams with a sprint in progress and the mode of
-    each team (support unless the test says otherwise)."""
+    each team (support unless the test says otherwise). With ``stored_teams`` the mode of a
+    team's view is the one saved there."""
 
     def __init__(
         self,
@@ -163,6 +190,7 @@ class FakeTeamQueries:
         members: dict[UUID, tuple[MemberRecord, ...]] | None = None,
         teams_with_active_sprint: set[UUID] | None = None,
         modes: dict[UUID, OperationMode] | None = None,
+        stored_teams: InMemoryTeamRepository | None = None,
     ) -> None:
         self.summaries = summaries or {}
         self.teams_by_user = teams_by_user or {}
@@ -171,6 +199,7 @@ class FakeTeamQueries:
         self.members = members or {}
         self.teams_with_active_sprint = teams_with_active_sprint or set()
         self.modes = modes or {}
+        self.stored_teams = stored_teams
 
     async def get_summary(self, team_id: UUID) -> TeamSummary | None:
         return self.summaries.get(team_id)
@@ -179,7 +208,10 @@ class FakeTeamQueries:
         return self.teams_by_user.get(user_id, ())
 
     async def get_team(self, team_id: UUID) -> TeamView | None:
-        return self.views.get(team_id)
+        view = self.views.get(team_id)
+        stored = self.stored_teams.teams.get(team_id) if self.stored_teams else None
+        # With a repository, the mode is the one the commands stored, as the SQL reads it.
+        return replace(view, mode=stored.mode) if view and stored else view
 
     async def list_members(self, team_id: UUID) -> TeamMemberRecords:
         return TeamMemberRecords(
