@@ -52,6 +52,9 @@ up: env ## THE command: build and start everything, wait, migrate
 	./infra/wait-for-services.sh
 	$(MAKE) migrate
 	$(MAKE) tenants-dev
+	@# The API started before the catalog existed, so it runs without its scheduler (AGI-55):
+	@# restart it now that the catalog and the scheduler's log are there.
+	$(COMPOSE) restart api
 	@echo ""
 	@echo "Environment ready:"
 	@echo "  API       http://localhost:8000/docs"
