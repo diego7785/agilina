@@ -1,0 +1,65 @@
+# Transcription service on the GPU instance (AWS g4dn.xlarge, Tesla T4, us-east-2): AD-33.
+# It is not run by hand: the agilina-stt systemd unit brings it up on every boot (stt/instance/)
+# and `stt/gpu.sh deploy` copies this folder to /opt/agilina-stt. Values come from
+# /opt/agilina-stt/stt.env, written by gpu.sh from your stt/gpu.env.
+#
+#   docker compose -f compose.gpu.yml --env-file stt.env up -d stt        the server
+#   docker compose -f compose.gpu.yml --env-file stt.env run --rm stt-warmup   download, load, warm
+#
+# Requires Docker Compose with GPU reservations and the NVIDIA container toolkit, both in the
+# Deep Learning Base AMI used by the HU-01 spike.
+name: agilina-stt
+
+x-speaches-cuda: &speaches-cuda
+  # speaches 0.8.3-cuda (CUDA 12.9, NVIDIA driver >= 575), the image the spike measured.
+  # Pinned by the digest of its index: `latest-cuda` is not `0.8.3-cuda` (HU-01).
+  image: ghcr.io/speaches-ai/speaches@sha256:9abc6968a883e77ead9286c38a6ccf3139dcad518b783deeebb7be2ced50e972
+
+services:
+  stt:
+    <<: *speaches-cuda
+    container_name: agilina-stt
+    restart: unless-stopped
+    environment:
+      # cuda, not auto: with auto, a GPU that is not visible makes speaches fall back to the
+      # CPU without saying so, and every sentence would take three times as long.
+      WHISPER__INFERENCE_DEVICE: cuda
+      WHISPER__COMPUTE_TYPE: float16
+      # -1: the model stays in memory for the whole session; with the default 300 s a pause
+      # in the daily would make the next sentence pay the load again.
+      WHISPER__TTL: "-1"
+      # Parallel transcriptions over one model. 1 serializes them: AGI-167 measures 1, 2, 4.
+      WHISPER__NUM_WORKERS: ${STT_NUM_WORKERS:-1}
+      LOG_LEVEL: info
+    ports:
+      # Only on the loopback by default: the operator reaches it through `gpu.sh tunnel`, and
+      # the watchdog through localhost. The worker in the cloud will reach it over the private
+      # network when it is deployed there (STT_BIND=<private address>).
+      - "${STT_BIND:-127.0.0.1}:8000:8000"
+    volumes:
+      # On the 80 GB root disk: survives stopping the instance (the local NVMe does not).
+      - hf-hub-cache:/home/ubuntu/.cache/huggingface/hub
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  stt-warmup:
+    <<: *speaches-cuda
+    container_name: agilina-stt-warmup
+    entrypoint: ["python", "/stt/warmup.py"]
+    environment:
+      STT_URL: http://stt:8000
+      STT_MODEL: ${STT_MODEL:-deepdml/faster-whisper-large-v3-turbo-ct2}
+      STT_LANGUAGE: ${STT_WARMUP_LANGUAGE:-es}
+    volumes:
+      - ./:/stt:ro
+    depends_on:
+      - stt
+    restart: "no"
+
+volumes:
+  hf-hub-cache:

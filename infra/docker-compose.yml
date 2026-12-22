@@ -2,7 +2,7 @@
 # on the host but Docker and make.
 #
 #   default services   postgres, pgadmin, keycloak, mailpit, api, web   (`make up`)
-#   profile `voice`    stt, agent                              (`make stt`, `make agent`)
+#   profile `voice`    stt, stt-warmup, agent                  (`make stt`, `make agent`)
 #   profile `tools`    tools, web-test: one-off containers for tests and checks
 #
 # The source is bind-mounted into the dev containers, so editing code reloads the
@@ -153,7 +153,7 @@ services:
       AGILINA_KEYCLOAK_URL: http://keycloak:8080
       # The issuer of the tokens: the URL the browser uses, not the internal one above.
       AGILINA_KEYCLOAK_PUBLIC_URL: ${AGILINA_KEYCLOAK_URL:-http://localhost:8080}
-      AGILINA_STT_URL: http://stt:8001
+      AGILINA_STT_URL: http://stt:8000
     ports:
       - "${AGILINA_API_PORT:-8000}:8000"
     depends_on:
@@ -179,20 +179,41 @@ services:
       - ../web/src:/app/src
       - ../web/public:/app/public
 
+  # Transcription (AD-33): speaches, the same server as on the GPU instance, here on the CPU
+  # with a small model. Pinned by digest, never by tag: `latest-cpu` is not `0.8.3-cpu` (HU-01).
+  # The index covers amd64 and arm64, so it runs on Linux and on Apple silicon alike.
   stt:
-    <<: *python-dev
+    image: ghcr.io/speaches-ai/speaches@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8  # 0.8.3-cpu
     container_name: agilina-stt
     profiles: ["voice"]
-    command:
-      - uvicorn
-      - agilina_stt.main:app
-      - --reload
-      - --reload-dir=/app/stt/src
-      - --reload-dir=/app/shared/src
-      - --host=0.0.0.0
-      - --port=8001
+    environment:
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__COMPUTE_TYPE: int8
+      # -1: the model is never unloaded (300 s by default would make a daily pay the load again).
+      WHISPER__TTL: "-1"
+      LOG_LEVEL: info
     ports:
-      - "8001:8001"
+      - "${AGILINA_STT_PORT:-8001}:8000"
+    volumes:
+      # Downloaded models survive `make down`; `make clean` deletes them.
+      - stt-models:/home/ubuntu/.cache/huggingface/hub
+
+  # Downloads and loads the model and transcribes a short audio before anyone needs it
+  # (AGI-163): the agent starts only when it exits 0. The first time it downloads the model.
+  stt-warmup:
+    image: ghcr.io/speaches-ai/speaches@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8  # 0.8.3-cpu
+    container_name: agilina-stt-warmup
+    profiles: ["voice"]
+    entrypoint: ["python", "/stt/warmup.py"]
+    environment:
+      STT_URL: http://stt:8000
+      STT_MODEL: ${AGILINA_STT_MODEL:-Systran/faster-whisper-small}
+      STT_LANGUAGE: ${AGILINA_DEFAULT_LANGUAGE:-es}
+    volumes:
+      - ../stt:/stt:ro
+    depends_on:
+      - stt
+    restart: "no"
 
   agent:
     <<: *python-dev
@@ -202,8 +223,11 @@ services:
     command: ["python", "-m", "agilina_agent.main", "start"]
     environment:
       AGILINA_API_PUBLIC_URL: http://api:8000
-      AGILINA_STT_URL: http://stt:8001
+      AGILINA_STT_URL: http://stt:8000
       AGILINA_KEYCLOAK_URL: http://keycloak:8080
+    depends_on:
+      stt-warmup:
+        condition: service_completed_successfully
 
   # One-off containers: `make test`, `make lint`, `make verify`...
   # Unit tests run with --no-deps; the integration tests start Postgres through depends_on.
@@ -266,6 +290,7 @@ configs:
       postgres:5432:*:${POSTGRES_USER:-agilina}:${POSTGRES_PASSWORD}
 
 volumes:
+  stt-models:
   postgres-data:
   keycloak-data:
   pgadmin-data:

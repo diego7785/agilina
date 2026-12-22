@@ -46,8 +46,12 @@ class Settings(BaseSettings):
     # Results not yet accepted by the API, one file per ceremony (CA6).
     agent_pending_dir: Path = DEFAULT_PENDING_DIR
 
-    # Transcription service, never exposed to the internet.
+    # Transcription service (speaches, AD-33), never exposed to the internet. The model is
+    # the speaches id the service has loaded; the vocabulary goes to Whisper as its prompt
+    # until each team configures its own (HU-24).
     stt_url: str = "http://localhost:8001"
+    stt_model: str = "Systran/faster-whisper-small"
+    stt_vocabulary: str = ""
 
     # Speech synthesis. The key only lives in .env and never shows up in a log or a repr.
     elevenlabs_api_key: SecretStr = SecretStr("")

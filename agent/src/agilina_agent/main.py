@@ -28,11 +28,11 @@ from agilina_agent.infrastructure.http_agilina_api import REQUEST_TIMEOUT, HttpA
 from agilina_agent.infrastructure.logging_setup import configure_logging, get_logger
 from agilina_agent.infrastructure.pending_results import PendingResults
 from agilina_agent.infrastructure.settings import Settings, get_settings
+from agilina_agent.infrastructure.speaches_transcriber import SpeachesTranscriber
 from agilina_agent.infrastructure.speech_synthesizers import (
     ElevenLabsSynthesizer,
     RecordingSynthesizer,
 )
-from agilina_agent.infrastructure.whisper_transcriber import WhisperTranscriber
 from agilina_agent.infrastructure.worker_tokens import KeycloakWorkerTokens
 from agilina_agent.presentation.room_job import RoomJob
 from agilina_shared.enums import Language
@@ -90,7 +90,9 @@ async def entrypoint(ctx: JobContext) -> None:
     configure_logging(settings.log_level)
 
     api = agilina_api(settings)
-    transcriber = WhisperTranscriber(settings.stt_url)
+    transcriber = SpeachesTranscriber(
+        settings.stt_url, model=settings.stt_model, vocabulary=settings.stt_vocabulary
+    )
     ctx.add_shutdown_callback(api.close)
     ctx.add_shutdown_callback(transcriber.close)
     job = RoomJob(

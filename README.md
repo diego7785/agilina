@@ -62,7 +62,7 @@ agilina/
 ├── shared/    Modelos de dominio y contrato worker ↔ API (Python)
 ├── api/       API en FastAPI: un paquete por contexto, cada uno en cuatro capas
 ├── agent/     Worker de LiveKit Agents: todo lo que ocurre en la ceremonia
-├── stt/       Servicio de transcripción con faster-whisper sobre GPU
+├── stt/       Despliegue de la transcripción (speaches) y su GPU bajo demanda
 ├── web/       Aplicación web en Angular
 ├── infra/     Compose del entorno, Dockerfile de Python, realm versionado
 ├── docs/      Documentación técnica y decisiones arquitectónicas
@@ -83,7 +83,7 @@ desactualiza.
 | API | Python con FastAPI |
 | Worker del agente | Python con LiveKit Agents |
 | Transporte de audio | LiveKit |
-| Reconocimiento de voz | faster-whisper autohospedado sobre GPU |
+| Reconocimiento de voz | Whisper large-v3-turbo con speaches, autohospedado en una GPU que se enciende para la ceremonia |
 | Razonamiento | Gemini Flash |
 | Síntesis de voz | ElevenLabs |
 | Persistencia | PostgreSQL con SQLAlchemy y Alembic |
