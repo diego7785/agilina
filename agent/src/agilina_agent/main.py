@@ -9,8 +9,8 @@ with the permissions the worker declared, and this module launches a dedicated
 subprocess that joins that room as one more participant.
 
 What is here is the skeleton that shows the life cycle: join the room, ask the
-API for the ceremony context, publish its state, greet the first person and
-wait on standby without transcribing. Before registering, the
+API for the ceremony context, publish its state, answer the room controls (AGI-65),
+greet the first person and wait on standby without transcribing. Before registering, the
 worker resends once the results kept on disk that the API never accepted. Full
 facilitation arrives with the Release 1 and 2 stories; the logic that already
 exists lives in ``agilina_agent.domain.facilitation`` and is tested without a
@@ -25,6 +25,7 @@ from livekit.protocol.models import TrackSource
 
 from agilina_agent.application.ports import SpeechSynthesizer
 from agilina_agent.infrastructure.http_agilina_api import REQUEST_TIMEOUT, HttpAgilinaApi
+from agilina_agent.infrastructure.livekit_ceremony_broadcaster import LiveKitCeremonyBroadcaster
 from agilina_agent.infrastructure.logging_setup import configure_logging, get_logger
 from agilina_agent.infrastructure.pending_results import PendingResults
 from agilina_agent.infrastructure.settings import Settings, get_settings
@@ -100,15 +101,17 @@ async def entrypoint(ctx: JobContext) -> None:
         synthesizer=speech_synthesizer(settings, ctx),
         transcriber=transcriber,
         default_language=settings.default_language,
+        broadcaster_for=LiveKitCeremonyBroadcaster,
     )
     await job.run(ctx)
 
 
 def worker_options(settings: Settings) -> WorkerOptions:
     """Registers without agent_name (automatic dispatch) and with least privilege:
-    listen, speak through the microphone source (where the voice is published) and
-    publish its state attribute; no camera, screen or data channel. WorkerPermissions
-    offers no roomAdmin, so the agent never gets it."""
+    listen, speak through the microphone source (where the voice is published), publish
+    its state attribute and use the data channel, which answering the room controls (an
+    RPC) and publishing the ceremony state need (AGI-65); no camera or screen.
+    WorkerPermissions offers no roomAdmin, so the agent never gets it."""
     return WorkerOptions(
         entrypoint_fnc=entrypoint,
         ws_url=settings.livekit_url,
@@ -118,7 +121,7 @@ def worker_options(settings: Settings) -> WorkerOptions:
             can_publish=True,
             can_publish_sources=[TrackSource.MICROPHONE],
             can_subscribe=True,
-            can_publish_data=False,
+            can_publish_data=True,
             can_update_metadata=True,
             hidden=False,
         ),

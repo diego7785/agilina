@@ -201,7 +201,7 @@ async def test_a_summoned_participant_gets_a_two_hour_audio_token_for_todays_roo
         "canPublish": True,
         "canPublishSources": ["microphone"],
         "canSubscribe": True,
-        "canPublishData": False,
+        "canPublishData": True,
     }
     assert body["livekit_url"] == LIVEKIT_URL
     assert livekit.opened == [body["room_name"]]

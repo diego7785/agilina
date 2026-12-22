@@ -176,14 +176,17 @@ La app arranca con `agilina_api.bootstrap.app:app` (`make api`).
 agent/src/agilina_agent/
 ├── main.py                       Raíz de composición y punto de entrada de LiveKit
 ├── domain/facilitation.py        Máquina de estados de la daily (sin LiveKit, audio ni red)
-├── application/ports.py          Transcriber, SpeechSynthesizer, AgilinaApi
+├── domain/control_authorization.py  Quién puede mandar cada control de la sala (roster y rol)
+├── application/ports.py          Transcriber, SpeechSynthesizer, AgilinaApi, ControlHandler, CeremonyBroadcaster
+├── application/control_dispatcher.py  Valida y despacha cada control de la sala
 ├── presentation/room_job.py      Lo que el worker hace una vez por ceremonia
-└── infrastructure/               Adaptadores: cliente HTTP de la API, STT, TTS, ajustes, logs
+└── infrastructure/               Adaptadores: cliente HTTP de la API, STT, TTS, estado por el canal de datos, ajustes, logs
 ```
 
 El worker **no accede a la base de datos**: solo usa dos operaciones de la API
 (obtener el contexto y entregar el resultado), con una cuenta de servicio. Ver
-[contrato-worker-api.md](contrato-worker-api.md).
+[contrato-worker-api.md](contrato-worker-api.md). Los controles de la sala le llegan por LiveKit, no
+por la API, y no escucha en ningún puerto ([protocolo-sala.md](protocolo-sala.md)).
 
 ### `stt/`
 
@@ -210,6 +213,7 @@ shared/src/agilina_shared/
 ├── contract/      CeremonyContext, CeremonyResult, ParticipantContext, TranscriptSegment (un archivo por clase)
 ├── enums/            OperationMode, TeamRole, Language, CeremonyType, CeremonyStatus (un archivo por clase)
 ├── sprint_calendar/  daily_occurrences, sprint_day_at, SprintDay, SprintPhase (un archivo por clase o función)
+├── room_protocol/    Controles, estado de la ceremonia y modales entre la web y el agente (AGI-65)
 └── i18n.py           Plantillas de lo que Agilina dice, en español e inglés
 ```
 
@@ -222,6 +226,10 @@ Aloja también las **reglas puras** que más de un desplegable debe calcular igu
 el planificador ([AD-31](adr/0031-guardar-la-hora-de-la-daily-en-utc-con-su-zona-de-captura.md)).
 Una regla así usa solo la biblioteca estándar, no lee el reloj ni la base de datos y recibe el
 instante como parámetro.
+
+`room_protocol/` es el protocolo entre los navegadores y el agente sobre LiveKit
+([protocolo-sala.md](protocolo-sala.md)), con su propia versión (`ROOM_PROTOCOL_VERSION`): la web
+lo refleja en TypeScript y los dos lados cambian en el mismo commit.
 
 ### `web/`
 

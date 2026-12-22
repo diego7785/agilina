@@ -6,6 +6,7 @@ import { type RoomChange, RoomPort } from '@features/ceremonies/application/room
 import { type DailyParticipant } from '@features/ceremonies/domain/daily-participant';
 import { type MicrophoneState } from '@features/ceremonies/domain/microphone-state';
 import { type RoomAccess } from '@features/ceremonies/domain/room-access';
+import { type ControlOutcome, type RoomControl } from '@features/ceremonies/domain/room-control';
 import { type AgentState, type RoomPresence } from '@features/ceremonies/domain/room-presence';
 
 /** An access to the room of Atlas's daily; `n` tells one access from the next. */
@@ -73,7 +74,7 @@ export class FakeDailyParticipantsPort extends DailyParticipantsPort {
  * Room double: it enters at once (or fails with what the test queues in `connectFailures`),
  * answers the microphone with `microphoneAnswer` (asked before entering, `microphonePrompts`, and
  * published once in, `microphoneRequests`) and lets the test emit the room's changes. `calls` keeps
- * the order of what it was asked.
+ * the order of what it was asked. Controls are kept in `controls` and answered with `controlAnswer`.
  */
 export class FakeRoomPort extends RoomPort {
   private readonly stream = new Subject<RoomChange>();
@@ -88,6 +89,8 @@ export class FakeRoomPort extends RoomPort {
   readonly calls: string[] = [];
   audioResumed = 0;
   disconnects = 0;
+  readonly controls: RoomControl[] = [];
+  controlAnswer: ControlOutcome = { outcome: 'accepted' };
 
   connect(access: RoomAccess): Promise<void> {
     this.calls.push('connect');
@@ -116,6 +119,11 @@ export class FakeRoomPort extends RoomPort {
   resumeAudio(): Promise<void> {
     this.audioResumed++;
     return Promise.resolve();
+  }
+
+  sendControl(control: RoomControl): Promise<ControlOutcome> {
+    this.controls.push(control);
+    return Promise.resolve(this.controlAnswer);
   }
 
   disconnect(): Promise<void> {

@@ -29,6 +29,7 @@ dev = [
     "import-linter>=2.1",
     "httpx>=0.27",
     "pre-commit>=3.8",
+    "pyyaml>=6.0",  # reads infra/docker-compose.yml: the agent publishes no port (AGI-65)
 ]
 
 # ------------------------------------------------------------------ Ruff ----

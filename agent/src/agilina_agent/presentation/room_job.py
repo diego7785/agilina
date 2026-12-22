@@ -14,19 +14,36 @@ said before the ceremony starts is transcribed, stored or logged.
 What Agilina could not say out loud is published in the ``agilina.text`` attribute so the
 room shows it as text, and the ceremony goes on (AGI-69). It is cleared once the voice
 is heard again, so the room never shows an old sentence.
+
+The room controls arrive as the ``agilina.control`` RPC (AGI-65). The sender is the
+``caller_identity`` LiveKit puts from the signed token, the only identity the agent reads;
+the ``ControlDispatcher`` checks it against the roster and answers with the outcome. With the
+context, the agent sends the state of the ceremony to everyone once it is in and to each
+person who joins after, on the ``agilina.ceremony`` topic.
 """
 
+import asyncio
 import logging
+from collections.abc import Callable, Mapping
 
+from livekit import rtc
 from livekit.agents import AutoSubscribe, JobContext
 
+from agilina_agent.application.control_dispatcher import ControlDispatcher
 from agilina_agent.application.errors import ContextUnavailableError, SpeechUnavailableError
-from agilina_agent.application.ports import AgilinaApi, SpeechSynthesizer, Transcriber
+from agilina_agent.application.ports import (
+    AgilinaApi,
+    CeremonyBroadcaster,
+    ControlHandler,
+    SpeechSynthesizer,
+    Transcriber,
+)
 from agilina_agent.domain.facilitation import FacilitationMachine
 from agilina_shared.contract import CeremonyContext
 from agilina_shared.enums import Language
 from agilina_shared.i18n import render_text
 from agilina_shared.room_name import parse_room_name
+from agilina_shared.room_protocol import CONTROL_METHOD, ControlType
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +60,9 @@ class RoomJob:
         synthesizer: SpeechSynthesizer,
         transcriber: Transcriber,
         default_language: Language,
+        *,
+        broadcaster_for: Callable[[rtc.Room], CeremonyBroadcaster],
+        handlers: Mapping[ControlType, ControlHandler] | None = None,
     ) -> None:
         self._api = api
         self._synthesizer = synthesizer
@@ -52,6 +72,13 @@ class RoomJob:
         # The facilitation of this room, for AGI-62; None while there is no context.
         self.machine: FacilitationMachine | None = None
         self._showing_text = False
+        self._broadcaster_for = broadcaster_for
+        # Empty until the stories of each control register theirs (AGI-71, AGI-73, AGI-78).
+        self._handlers: Mapping[ControlType, ControlHandler] = handlers or {}
+        self._dispatcher: ControlDispatcher | None = None
+        self._broadcaster: CeremonyBroadcaster | None = None
+        # Sends scheduled from LiveKit's synchronous callbacks, kept so none is collected.
+        self._sending: set[asyncio.Task[None]] = set()
 
     async def run(self, ctx: JobContext) -> None:
         await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
@@ -62,6 +89,15 @@ class RoomJob:
         await ctx.room.local_participant.set_attributes({STATE_ATTRIBUTE: state})
         if context is not None:
             self.machine = FacilitationMachine(context)
+
+        # Also without the context: the controls are then answered with no_facilitation.
+        self._dispatcher = ControlDispatcher(context, self._handlers)
+        ctx.room.local_participant.register_rpc_method(CONTROL_METHOD, self._on_control)
+        if self.machine is not None:
+            self._broadcaster = self._broadcaster_for(ctx.room)
+            ctx.room.on("participant_connected", self._on_participant_connected)
+            # Those already in the room got here first: they get the state now.
+            await self._broadcaster.publish_state(self.machine.snapshot())
 
         # Awaited once, not on every participant_connected: one greeting per room.
         await ctx.wait_for_participant()
@@ -89,6 +125,22 @@ class RoomJob:
         if self._showing_text:
             await ctx.room.local_participant.set_attributes({TEXT_ATTRIBUTE: ""})
             self._showing_text = False
+
+    async def _on_control(self, data: rtc.RpcInvocationData) -> str:
+        """The ``agilina.control`` RPC. Only registered once the dispatcher exists."""
+        assert self._dispatcher is not None
+        outcome = await self._dispatcher.dispatch(data.caller_identity, data.payload)
+        return outcome.to_json()
+
+    def _on_participant_connected(self, participant: rtc.RemoteParticipant) -> None:
+        """Whoever joins late gets the state of the ceremony, only them."""
+        task = asyncio.create_task(self._send_state_to(participant.identity))
+        self._sending.add(task)
+        task.add_done_callback(self._sending.discard)
+
+    async def _send_state_to(self, identity: str) -> None:
+        assert self.machine is not None and self._broadcaster is not None
+        await self._broadcaster.publish_state(self.machine.snapshot(), to=identity)
 
     async def _context_of(self, room_name: str) -> CeremonyContext | None:
         ceremony = parse_room_name(room_name)

@@ -1,15 +1,18 @@
 import { type Observable } from 'rxjs';
 
+import { type CeremonyState } from '../domain/ceremony-state';
 import { type MicrophoneState } from '../domain/microphone-state';
 import { type RoomAccess } from '../domain/room-access';
+import { type ControlOutcome, type RoomControl } from '../domain/room-control';
 import { type RoomPresence } from '../domain/room-presence';
 
 /**
  * Something that happened to the connection while the participant was in the room: the network
  * dropped and it is being recovered, it came back, it could not be recovered (or the room closed
  * it), the browser blocked or allowed again the playback of the others' audio, someone entered
- * or left (`present` is everyone in the room now, the participant included), or who is speaking
- * changed (`identities` are those speaking now, the participant and Agilina included).
+ * or left (`present` is everyone in the room now, the participant included), who is speaking
+ * changed (`identities` are those speaking now, the participant and Agilina included), or Agilina
+ * told the state of the ceremony (AGI-65).
  */
 export type RoomChange =
   | { readonly kind: 'reconnecting' }
@@ -17,7 +20,8 @@ export type RoomChange =
   | { readonly kind: 'lost' }
   | { readonly kind: 'audio_blocked'; readonly blocked: boolean }
   | { readonly kind: 'presence'; readonly present: readonly RoomPresence[] }
-  | { readonly kind: 'speaking'; readonly identities: readonly string[] };
+  | { readonly kind: 'speaking'; readonly identities: readonly string[] }
+  | { readonly kind: 'ceremony'; readonly state: CeremonyState };
 
 /**
  * Port towards the audio room, in the words of the product: no type of the SDK crosses it. The
@@ -55,6 +59,12 @@ export abstract class RoomPort {
 
   /** Plays the others' audio again after the browser blocked it; call it on a user's gesture. */
   abstract resumeAudio(): Promise<void>;
+
+  /**
+   * Asks Agilina, the agent in the room, to carry out a control (AGI-65), and tells what she
+   * answered. It never fails: no agent, or no answer in time, is `agent_unavailable`.
+   */
+  abstract sendControl(control: RoomControl): Promise<ControlOutcome>;
 
   /** Leaves the room, if in one. */
   abstract disconnect(): Promise<void>;

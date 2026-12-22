@@ -500,6 +500,15 @@
         "end_ceremony": "Terminar ceremonia",
         "unavailable": "Todavía no están disponibles.",
         "leave": "Salir de la sala"
+      },
+      "control_rejected": {
+        "not_in_roster": "No estás en la lista de participantes de esta reunión.",
+        "role_not_allowed": "Tu rol no permite esta acción.",
+        "not_available": "Esta acción todavía no está disponible.",
+        "no_facilitation": "Agilina no está facilitando esta reunión.",
+        "agent_unavailable": "Agilina no respondió. Inténtalo de nuevo.",
+        "invalid_message": "Agilina no entendió la acción. Actualiza la página.",
+        "unsupported_version": "Agilina no entendió la acción. Actualiza la página."
       }
     }
   }
