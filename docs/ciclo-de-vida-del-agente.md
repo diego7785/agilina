@@ -94,7 +94,7 @@ despachar, aunque el subproceso haya caído. Si Agilina cae, vuelve en la siguie
 
 En `standby` Agilina está suscrita al audio de la sala, pero **no lo lee**:
 
-- el transcriptor (`WhisperTranscriber`) se inyecta en `RoomJob` y en espera nunca se llama: no hay
+- el transcriptor (`SpeachesTranscriber`) se inyecta en `RoomJob` y en espera nunca se llama: no hay
   peticiones al servicio de transcripción ni consumo de GPU;
 - la `AgentSession` de la voz solo habla: sin STT, sin LLM, `vad=None`, `audio_input=False`,
   fin de turno manual e interrupciones apagadas (AD-32);

@@ -6,9 +6,11 @@ transcription or synthesis means replacing an adapter, not touching the
 facilitation machine.
 """
 
+from collections.abc import AsyncIterator
 from typing import Protocol, runtime_checkable
 from uuid import UUID
 
+from agilina_agent.domain.transcription import TranscriptionServiceState, TranscriptUpdate
 from agilina_shared.contract import CeremonyContext, CeremonyResult
 from agilina_shared.enums import Language
 
@@ -18,10 +20,25 @@ class Transcriber(Protocol):
     """Turns audio segments into text. It does not identify speakers: the
     identity arrives with the audio track."""
 
-    async def transcribe(self, audio: bytes, language: Language) -> str: ...
+    def transcribe(
+        self,
+        segment_id: str,
+        audio: bytes,
+        language: Language,
+        vocabulary: str | None = None,
+    ) -> AsyncIterator[TranscriptUpdate]:
+        """Partial updates while the segment is decoded, then exactly one final update.
+
+        ``vocabulary`` (proper names, tools of the team) goes to Whisper as its prompt;
+        ``None`` uses the adapter's default. Raises ``TranscriptionUnavailableError`` if
+        the service does not answer or answers with an error.
+        """
+        ...
+
+    async def state(self) -> TranscriptionServiceState: ...
 
     async def is_available(self) -> bool:
-        """If it answers no, the ceremony goes on in degraded mode."""
+        """Ready to transcribe. If it answers no, the ceremony goes on in degraded mode."""
         ...
 
 

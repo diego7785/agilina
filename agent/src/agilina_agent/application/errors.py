@@ -7,6 +7,11 @@ class ContextUnavailableError(Exception):
     """The API did not hand over the ceremony context: without it there is no facilitation."""
 
 
+class TranscriptionUnavailableError(Exception):
+    """The transcription service did not transcribe a segment: no answer, an error or an
+    answer that is not its protocol. The ceremony goes on in degraded mode (AGI-120)."""
+
+
 class SpeechFailure(StrEnum):
     """Why a sentence was not heard. It goes to the log, never to the room."""
 
