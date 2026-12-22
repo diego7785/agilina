@@ -20,9 +20,9 @@ WEB       := $(COMPOSE) run --rm --no-deps --build web
 # src/ and public/ (Prettier). node_modules stays the image's.
 WEB_RW    := $(COMPOSE) run --rm --no-deps --build -u "$(HOST_UID):$(HOST_GID)" \
              -v "$(CURDIR)/web:/app" -v /app/node_modules web
-PYPACKAGES := shared/src api/src agent/src stt/src
+PYPACKAGES := shared/src api/src agent/src
 
-.PHONY: help env up infra down restart ps logs migrate migration stt agent \
+.PHONY: help env up infra down restart ps logs migrate migration stt stt-model-check agent \
         lint format typecheck arch test test-python test-integration test-keycloak test-web test-e2e coverage verify \
         invite keycloak-orphan mail-test lock hooks keycloak-admin keycloak-reset keycloak-theme tenant-add tenants-dev tenant-realms migration-platform credentials clean
 
@@ -160,11 +160,20 @@ mail-test: env ## Send a test email with the configured SMTP: make mail-test to=
 	$(COMPOSE) run --rm --no-deps --build api python -m agilina_api.bootstrap.send_test_email --to "$(to)" $(if $(lang),--lang "$(lang)",)
 
 # ------------------------------------------------------------------ Voice ---
-stt: env ## Start the transcription service (simulated unless you set a GPU)
-	$(COMPOSE) --profile voice up -d --build stt
-	@echo "STT http://localhost:8001/docs"
+stt: env stt-model-check ## Start speaches on the CPU and wait until its model is loaded and warm
+	$(COMPOSE) --profile voice up -d stt
+	@# The warmup downloads the model the first time (small: ~460 MB) and loads it: its log says when.
+	$(COMPOSE) --profile voice run --rm stt-warmup
+	@echo "STT http://localhost:8001/docs (speaches; loaded models: http://localhost:8001/api/ps)"
 
-agent: env ## Start the agent worker and register it in LiveKit
+# Before speaches (AD-33) the model was a faster-whisper name ("small"); speaches needs the
+# id of its registry. make env does not touch a key your .env already has, so it is checked here.
+stt-model-check:
+	@grep -Eq '^AGILINA_STT_MODEL=[^ #]+/' .env || { \
+		echo "AGILINA_STT_MODEL in .env must be a speaches model id, for example"; \
+		echo "AGILINA_STT_MODEL=Systran/faster-whisper-small (see .env.example)."; exit 1; }
+
+agent: env stt-model-check ## Start the agent worker and register it in LiveKit (after the warm model)
 	@grep -Eq '^AGILINA_LIVEKIT_API_KEY=.+' .env && grep -Eq '^AGILINA_LIVEKIT_API_SECRET=.+' .env || { \
 		echo "The agent needs LiveKit: fill AGILINA_LIVEKIT_URL, AGILINA_LIVEKIT_API_KEY and"; \
 		echo "AGILINA_LIVEKIT_API_SECRET in .env, then run make agent again."; exit 1; }

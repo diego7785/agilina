@@ -50,3 +50,11 @@ modelos/
 .idea/
 .DS_Store
 Thumbs.db
+
+# ---------- Transcripción (stt/) ----------
+# El audio corto del precalentamiento sí se versiona: sin él la primera frase paga la carga.
+!stt/warmup.wav
+# Configuración del operador de la GPU (cuenta, llave, correo): stt/gpu.env.example es la plantilla.
+stt/gpu.env
+# Las grabaciones de prueba no se versionan; el manifiesto y los resultados, sí.
+stt/bench/recordings/

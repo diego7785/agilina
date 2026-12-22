@@ -3,8 +3,8 @@
 #
 #   dev   everything needed to work: all workspace dependencies and the dev tools
 #         (pytest, ruff, mypy, import-linter). The source is bind-mounted at /app,
-#         so code changes need no rebuild. Used by the API, the transcription
-#         service, the agent worker and the `tools` service of the compose file.
+#         so code changes need no rebuild. Used by the API, the agent worker
+#         and the `tools` service of the compose file.
 #   api   production image of the API: only its own dependencies, the code
 #         installed (not mounted), no uv, and a non-root user.
 #
@@ -38,13 +38,12 @@ COPY pyproject.toml uv.lock ./
 COPY shared/pyproject.toml shared/pyproject.toml
 COPY api/pyproject.toml api/pyproject.toml
 COPY agent/pyproject.toml agent/pyproject.toml
-COPY stt/pyproject.toml stt/pyproject.toml
 
 # ---------------------------------------------------------------------- dev --
 FROM base AS dev
 RUN uv sync --locked --all-packages --all-groups --no-install-workspace
 # The workspace members are imported from the bind-mounted source, not installed.
-ENV PYTHONPATH=/app/shared/src:/app/api/src:/app/agent/src:/app/stt/src \
+ENV PYTHONPATH=/app/shared/src:/app/api/src:/app/agent/src \
     HOME=/tmp
 CMD ["bash"]
 
