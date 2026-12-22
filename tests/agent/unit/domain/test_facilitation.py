@@ -12,6 +12,7 @@ from agilina_agent.domain.facilitation import (
 )
 from agilina_shared.contract import CeremonyContext, ParticipantContext
 from agilina_shared.enums import Language, OperationMode, TeamRole
+from agilina_shared.room_protocol import CeremonyPhase, CeremonyState
 
 ADMIN = "sm-1"
 MEMBER_A = "dev-1"
@@ -154,3 +155,41 @@ def test_the_ceremony_is_conducted_the_same_way_in_english():
     assert "sprint" in greeting.lower()
     assert "turn" in hand_over.lower()
     assert "Diego" in hand_over
+
+
+# ------------------------------------------------------------- snapshot --
+def test_while_waiting_the_room_sees_no_turn() -> None:
+    machine = FacilitationMachine(_context())
+
+    assert machine.snapshot() == CeremonyState(phase=CeremonyPhase.WAITING, turn=None)
+
+
+def test_during_the_greeting_the_ceremony_is_in_progress_with_no_turn() -> None:
+    machine = FacilitationMachine(_context())
+    machine.start(ADMIN)
+
+    assert machine.snapshot() == CeremonyState(phase=CeremonyPhase.IN_PROGRESS, turn=None)
+
+
+def test_during_a_turn_the_room_sees_whose_it_is() -> None:
+    machine = FacilitationMachine(_context())
+    machine.start(ADMIN)
+    machine.hand_over_turn()
+
+    assert machine.snapshot() == CeremonyState(phase=CeremonyPhase.IN_PROGRESS, turn=ADMIN)
+
+
+def test_a_closed_ceremony_has_no_turn() -> None:
+    machine = FacilitationMachine(_context())
+    machine.start(ADMIN)
+    machine.hand_over_turn()
+    machine.close(ADMIN)
+
+    assert machine.snapshot() == CeremonyState(phase=CeremonyPhase.CLOSED, turn=None)
+
+
+def test_a_degraded_ceremony_is_shown_as_degraded() -> None:
+    machine = FacilitationMachine(_context())
+    machine.degrade("stt down")
+
+    assert machine.snapshot() == CeremonyState(phase=CeremonyPhase.DEGRADED, turn=None)

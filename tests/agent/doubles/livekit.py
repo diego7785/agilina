@@ -1,6 +1,6 @@
 """The part of a LiveKit job the room job touches: connecting, the room name, the
-agent's own attributes, waiting for the first person and the shutdown callbacks; and the
-voice session the real synthesizer speaks through."""
+agent's own attributes, its RPC methods and data messages, who joins, waiting for the first
+person and the shutdown callbacks; and the voice session the real synthesizer speaks through."""
 
 import asyncio
 from collections.abc import Callable, Coroutine
@@ -17,18 +17,75 @@ from livekit.agents import (
 )
 
 
+@dataclass(frozen=True)
+class FakeRpcInvocation:
+    """What LiveKit hands an RPC method: ``caller_identity`` is the identity the server read
+    from the caller's signed token."""
+
+    caller_identity: str
+    payload: str
+    request_id: str = "rpc-1"
+    response_timeout: float = 5.0
+
+
+@dataclass(frozen=True)
+class PublishedData:
+    payload: str
+    reliable: bool
+    topic: str
+    destination_identities: list[str]
+
+
 @dataclass
 class FakeLocalParticipant:
     attributes: dict[str, str] = field(default_factory=dict)
+    rpc_methods: dict[str, Callable[..., Coroutine[Any, Any, str]]] = field(default_factory=dict)
+    published: list[PublishedData] = field(default_factory=list)
 
     async def set_attributes(self, attributes: dict[str, str]) -> None:
         self.attributes.update(attributes)
+
+    def register_rpc_method(
+        self, method_name: str, handler: Callable[..., Coroutine[Any, Any, str]]
+    ) -> None:
+        self.rpc_methods[method_name] = handler
+
+    async def publish_data(
+        self,
+        payload: str,
+        *,
+        reliable: bool = True,
+        destination_identities: list[str] | None = None,
+        topic: str = "",
+    ) -> None:
+        self.published.append(
+            PublishedData(payload, reliable, topic, list(destination_identities or []))
+        )
+
+    async def perform_rpc_from(self, caller_identity: str, method: str, payload: str) -> str:
+        """Someone in the room calls ``method`` of this participant, as LiveKit delivers it."""
+        return await self.rpc_methods[method](FakeRpcInvocation(caller_identity, payload))
+
+
+@dataclass(frozen=True)
+class FakeRemoteParticipant:
+    identity: str
 
 
 @dataclass
 class FakeRoom:
     name: str
     local_participant: FakeLocalParticipant = field(default_factory=FakeLocalParticipant)
+    listeners: dict[str, list[Callable[..., None]]] = field(default_factory=dict)
+
+    def on(self, event: str, callback: Callable[..., None]) -> None:
+        self.listeners.setdefault(event, []).append(callback)
+
+    async def someone_joins(self, identity: str) -> None:
+        """LiveKit tells the room someone joined; what the listeners schedule gets to run."""
+        for callback in self.listeners.get("participant_connected", []):
+            callback(FakeRemoteParticipant(identity))
+        await asyncio.sleep(0)
 
 
 class FakeJobContext:

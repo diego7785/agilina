@@ -13,9 +13,11 @@ trusts the content of the message.
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from agilina_agent.domain.control_authorization import find_participant
 from agilina_shared.contract import CeremonyContext, ParticipantContext
 from agilina_shared.enums import TeamRole
 from agilina_shared.i18n import render_text
+from agilina_shared.room_protocol import CeremonyPhase, CeremonyState
 
 
 class FacilitationState(StrEnum):
@@ -24,6 +26,16 @@ class FacilitationState(StrEnum):
     TURN = "turn"
     CLOSED = "closed"
     DEGRADED = "degraded"
+
+
+# What the room sees of each state: greeting and turns are the ceremony in progress.
+_PHASE_OF = {
+    FacilitationState.WAITING: CeremonyPhase.WAITING,
+    FacilitationState.GREETING: CeremonyPhase.IN_PROGRESS,
+    FacilitationState.TURN: CeremonyPhase.IN_PROGRESS,
+    FacilitationState.CLOSED: CeremonyPhase.CLOSED,
+    FacilitationState.DEGRADED: CeremonyPhase.DEGRADED,
+}
 
 
 class ActionNotAllowedError(Exception):
@@ -56,10 +68,18 @@ class FacilitationMachine:
         return self._order[self.turn_index]
 
     def participant(self, room_identity: str) -> ParticipantContext:
-        for participant in self._order:
-            if participant.room_identity == room_identity:
-                return participant
-        raise ActionNotAllowedError(f"'{room_identity}' is not in the ceremony roster")
+        participant = find_participant(self._order, room_identity)
+        if participant is None:
+            raise ActionNotAllowedError(f"'{room_identity}' is not in the ceremony roster")
+        return participant
+
+    def snapshot(self) -> CeremonyState:
+        """The state of the ceremony as the room shows it (AGI-65): its phase and whose turn."""
+        current = self.current_turn
+        return CeremonyState(
+            phase=_PHASE_OF[self.state],
+            turn=None if current is None else current.room_identity,
+        )
 
     def is_admin(self, room_identity: str) -> bool:
         return self.participant(room_identity).role is TeamRole.ADMIN
