@@ -1,0 +1,9 @@
+# Stops the GPU instance when it is no longer needed (watchdog.py check): idle after the
+# daily, never used, boot failed or on for too long. Run every minute by the timer.
+[Unit]
+Description=Agilina transcription service: stop the GPU when it is no longer needed
+
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/agilina-stt/stt.env
+ExecStart=/usr/bin/python3 /opt/agilina-stt/instance/watchdog.py check

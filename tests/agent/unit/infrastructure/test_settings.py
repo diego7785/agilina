@@ -71,3 +71,16 @@ def test_the_voice_uses_eleven_v4_turbo_unless_configured(
 
     monkeypatch.setenv("AGILINA_ELEVENLABS_MODEL", "eleven_flash_v2_5")
     assert _settings().elevenlabs_model == "eleven_flash_v2_5"
+
+
+def test_without_configuration_the_worker_asks_speaches_for_the_local_model_without_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for key in ("AGILINA_STT_URL", "AGILINA_STT_MODEL", "AGILINA_STT_VOCABULARY"):
+        monkeypatch.delenv(key, raising=False)
+
+    settings = _settings()
+
+    assert settings.stt_url == "http://localhost:8001"
+    assert settings.stt_model == "Systran/faster-whisper-small"
+    assert settings.stt_vocabulary == ""

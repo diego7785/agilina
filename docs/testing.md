@@ -17,7 +17,8 @@ tests/
 │   │   ├── identity/{domain,application,presentation,infrastructure}/
 │   │   ├── teams/{domain,application}/   ceremonies/presentation/   bootstrap/
 │   └── integration/    PostgreSQL y Keycloak reales, misma estructura que unit/
-├── agent/unit/   stt/unit/   shared/unit/
+├── agent/unit/   shared/unit/
+└── stt/{instance,bench}/   El vigilante de la GPU y los cálculos de las mediciones
 ```
 
 **La ruta de una prueba es la de su módulo en `src/`.** Para saber dónde probar
@@ -233,7 +234,8 @@ Keycloak); las piezas de `shared/ui` lo reciben por una entrada (`toggleTestId` 
 La API (`api/src`) y el contrato (`shared/src`) están en **100 % de líneas y ramas**,
 sumando unitarias e integración, y la CI falla por debajo. Las pruebas de Keycloak real
 (`make test-keycloak`) no cuentan para el umbral: el adaptador ya se cubre con el servidor
-simulado, y la CI no levanta Keycloak. `agent/` y `stt/` no están en el umbral todavía.
+simulado, y la CI no levanta Keycloak. `agent/` no está en el umbral todavía; `stt/` es el
+despliegue de speaches y sus scripts de operación, que se prueban pero no entran al umbral.
 
 Una línea que no se pueda probar se excluye con `# pragma: no cover` y una razón al lado,
 o por las reglas de `pyproject.toml` (cuerpos de un `Protocol`, `if __name__ == "__main__"`).

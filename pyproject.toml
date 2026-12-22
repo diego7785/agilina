@@ -1,6 +1,6 @@
 # ============================================================================
 # Root of the Agilina Python workspace.
-# Not an installable package: it only groups the four workspace members and
+# Not an installable package: it only groups the three workspace members and
 # concentrates the tool configuration so there is a single one.
 # ============================================================================
 [project]
@@ -14,7 +14,7 @@ dependencies = []
 package = false
 
 [tool.uv.workspace]
-members = ["shared", "api", "agent", "stt"]
+members = ["shared", "api", "agent"]
 
 [tool.uv.sources]
 agilina-shared = { workspace = true }
@@ -36,7 +36,7 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["shared/src", "api/src", "agent/src", "stt/src"]
+src = ["shared/src", "api/src", "agent/src"]
 extend-exclude = ["api/migrations/versions"]
 
 [tool.ruff.lint]
@@ -70,7 +70,7 @@ extend-immutable-calls = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["agilina_agent", "agilina_api", "agilina_shared", "agilina_stt", "tests"]
+known-first-party = ["agilina_agent", "agilina_api", "agilina_shared", "stt", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106"]
@@ -85,7 +85,7 @@ quote-style = "double"
 minversion = "8.0"
 testpaths = ["tests"]
 # "." lets the tests import their shared support code as ``tests.api.doubles``.
-pythonpath = [".", "shared/src", "api/src", "agent/src", "stt/src"]
+pythonpath = [".", "shared/src", "api/src", "agent/src"]
 # Unit and integration trees mirror each other, so file names repeat across them.
 asyncio_mode = "auto"
 addopts = "-q --strict-markers --import-mode=importlib -m 'not integration and not keycloak'"
@@ -97,14 +97,14 @@ markers = [
 # -------------------------------------------------------------- coverage ----
 [tool.coverage.run]
 branch = true
-source = ["shared/src", "api/src", "agent/src", "stt/src"]
+source = ["shared/src", "api/src", "agent/src"]
 omit = ["tests/*", "api/migrations/*"]
 
 [tool.coverage.report]
 skip_empty = true
-# The API and the shared contract are held to 100 % (docs/testing.md). The agent and the
-# transcription service are still skeletons from the HU-01 spike: they join this list when
-# the stories that implement them write their tests.
+# The API and the shared contract are held to 100 % (docs/testing.md). The agent is still
+# a skeleton from the HU-01 spike: it joins this list when the stories that implement it
+# write their tests. The transcription service is speaches (AD-33): no code of ours.
 include = ["api/src/*", "shared/src/*"]
 exclude_lines = [
     "pragma: no cover",
@@ -119,21 +119,21 @@ exclude_lines = [
 [tool.mypy]
 python_version = "3.12"
 strict = true
-mypy_path = ["shared/src", "api/src", "agent/src", "stt/src"]
+mypy_path = ["shared/src", "api/src", "agent/src"]
 explicit_package_bases = true
 namespace_packages = true
 exclude = ["/tests/", "/migrations/"]
 
 [[tool.mypy.overrides]]
 # Third-party libraries without type information.
-module = ["livekit.*", "apscheduler.*", "faster_whisper.*"]
+module = ["livekit.*", "apscheduler.*"]
 ignore_missing_imports = true
 
 # --------------------------------------------------------- import-linter ----
 # Architecture rules (docs/adr/0020): dependencies point inward and bounded
 # contexts do not reach into each other.
 [tool.importlinter]
-root_packages = ["agilina_api", "agilina_agent", "agilina_stt", "agilina_shared"]
+root_packages = ["agilina_api", "agilina_agent", "agilina_shared"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -193,14 +193,7 @@ source_modules = ["agilina_agent"]
 forbidden_modules = ["agilina_api", "sqlalchemy", "asyncpg", "psycopg", "alembic"]
 
 [[tool.importlinter.contracts]]
-name = "STT: layers"
-type = "layers"
-layers = ["main", "presentation | infrastructure", "application", "domain"]
-containers = ["agilina_stt"]
-exhaustive = false
-
-[[tool.importlinter.contracts]]
 name = "Shared contract does not depend on any deployable"
 type = "forbidden"
 source_modules = ["agilina_shared"]
-forbidden_modules = ["agilina_api", "agilina_agent", "agilina_stt"]
+forbidden_modules = ["agilina_api", "agilina_agent"]

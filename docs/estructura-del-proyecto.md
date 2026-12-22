@@ -16,7 +16,7 @@ agilina/
 ├── shared/    Contrato worker ↔ API, enums, reglas puras compartidas y textos i18n (Python)
 ├── api/       API en FastAPI: un paquete por contexto, cada uno en cuatro capas
 ├── agent/     Worker de LiveKit Agents: todo lo que ocurre durante la ceremonia
-├── stt/       Servicio de transcripción con faster-whisper (GPU)
+├── stt/       Despliegue de la transcripción (speaches), su GPU bajo demanda y sus mediciones
 ├── web/       Aplicación web en Angular
 ├── tests/     Pruebas de Python: un árbol por pieza, con unit/ e integration/ (ver testing.md)
 ├── infra/     Compose del entorno, Dockerfile de Python, realm versionado, scripts
@@ -57,7 +57,7 @@ flowchart LR
 **La regla de dependencia:** las flechas solo apuntan hacia adentro.
 `presentation` e `infrastructure` no se conocen entre sí: se encuentran
 únicamente en la **raíz de composición** (`bootstrap/` en la API, `main.py` en
-el worker y en la transcripción, `app.config.ts` en la web), que es el único
+el worker, `app.config.ts` en la web), que es el único
 lugar donde se elige qué adaptador concreto atiende cada puerto.
 
 Dos consecuencias prácticas:
@@ -190,17 +190,21 @@ por la API, y no escucha en ningún puerto ([protocolo-sala.md](protocolo-sala.m
 
 ### `stt/`
 
+La transcripción es **speaches** (un servidor de faster-whisper compatible con la API de
+OpenAI), sin código propio delante ([AD-33](adr/0033-servir-la-transcripcion-con-speaches-en-una-gpu-bajo-demanda.md)).
+El worker le habla con `SpeachesTranscriber`; `stt/` guarda el despliegue:
+
 ```
-stt/src/agilina_stt/
-├── main.py                        Raíz de composición: app, transcriptor y ServiceInfo
-├── domain/transcription.py        Resultado de transcribir un segmento
-├── application/ports.py           Transcriber y ServiceInfo
-├── presentation/http/             router, schemas y dependencias declaradas
-└── infrastructure/                settings y transcriptores (simulado y faster-whisper)
+stt/
+├── warmup.py, warmup.wav        Descarga, carga y calienta el modelo antes de usarlo
+├── compose.gpu.yml              speaches CUDA en la instancia de GPU
+├── gpu.sh, gpu.env.example      Crear, desplegar, encender, apagar y vigilar el costo (make gpu c=…)
+├── instance/                    Arranque, unidades de systemd y vigilante que apaga la GPU sin uso
+└── bench/                       WER por idioma y concurrencia, con sus informes en results/
 ```
 
-En modo simulado (`AGILINA_STT_SIMULATED=true`) no carga el modelo, de modo que
-corre en cualquier máquina y en el pipeline.
+En local corre en CPU con el modelo `small` (`make stt`). El procedimiento completo está en
+[stt/README.md](../stt/README.md).
 
 ### `shared/`
 
@@ -269,7 +273,7 @@ Todo corre en contenedores (solo hacen falta Docker y `make`):
 
 | Archivo | Para qué |
 | --- | --- |
-| `docker-compose.yml` | El entorno: `postgres`, `pgadmin`, `keycloak`, `mailpit`, `api` y `web`; con el perfil `voice`, `stt` y `agent`; con el perfil `tools`, los contenedores de un solo uso de las pruebas y verificaciones |
+| `docker-compose.yml` | El entorno: `postgres`, `pgadmin`, `keycloak`, `mailpit`, `api` y `web`; con el perfil `voice`, `stt` (speaches en CPU), `stt-warmup` y `agent`; con el perfil `tools`, los contenedores de un solo uso de las pruebas y verificaciones |
 | `docker/python.Dockerfile` | Imagen de Python con varios objetivos: `dev` (todas las dependencias y las herramientas; el código se monta en `/app`) y `api` (producción: solo sus dependencias, código instalado, sin uv y sin root) |
 | `../web/Dockerfile` | Imagen de la web: `dev` (`ng serve`), `test` (con Chromium), `build` y `prod` (nginx sin privilegios) |
 | `keycloak/realm-agilina.json` | Realm, clientes y roles versionados: no se configura a mano |
@@ -279,7 +283,8 @@ Todo corre en contenedores (solo hacen falta Docker y `make`):
 Los contenedores de desarrollo corren con tu usuario (`HOST_UID` y `HOST_GID`,
 que exporta el `Makefile`), de modo que los archivos que crean son tuyos. Por eso
 conviene ejecutar siempre con `make` y no con `docker compose` a mano. Las
-imágenes de producción de `stt` y `agent` llegan con el despliegue (HU-38).
+imagen de producción de `agent` llega con el despliegue (HU-38); la de la transcripción es la
+de speaches, fijada por digest.
 
 ## Reglas que se verifican solas
 
@@ -288,10 +293,10 @@ Se ejecutan con `make verify`, en la CI y (mypy e import-linter) antes de cada
 
 | Herramienta | Qué hace cumplir |
 | --- | --- |
-| `import-linter` (`make arch`) | Capas de la API, del worker y de la transcripción; la raíz de composición va encima de todo; los contextos de la API no se importan entre sí y `shared` y `shared_kernel` quedan debajo; el dominio de la API (y `shared_kernel`) no conoce FastAPI, SQLAlchemy, Pydantic ni `httpx`; el dominio del worker no conoce LiveKit ni `httpx`; el contrato compartido no depende de ningún desplegable |
+| `import-linter` (`make arch`) | Capas de la API y del worker; la raíz de composición va encima de todo; los contextos de la API no se importan entre sí y `shared` y `shared_kernel` quedan debajo; el dominio de la API (y `shared_kernel`) no conoce FastAPI, SQLAlchemy, Pydantic ni `httpx`; el dominio del worker no conoce LiveKit ni `httpx`; el contrato compartido no depende de ningún desplegable |
 | ESLint (`make lint`) | En la web: capas hacia adentro, ninguna funcionalidad importa a otra, `core` y `shared` no conocen las funcionalidades, `domain` no conoce Angular ni rxjs, `HttpClient`/LiveKit/Keycloak solo en adaptadores y nada de `console.*` fuera del `Logger` |
 | Prettier (`make format`) | Formato de la web; `make verify` y la CI lo comprueban |
-| `mypy --strict` (`make typecheck`) | Tipado estricto en los cuatro paquetes de Python |
+| `mypy --strict` (`make typecheck`) | Tipado estricto en los tres paquetes de Python |
 | `ruff` | Formato y reglas de estilo y seguridad |
 | Pruebas | Prueba de que toda clave i18n existe en español e inglés |
 
