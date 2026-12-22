@@ -302,6 +302,12 @@ cada participante. El flujo vive en `LiveTranscription`
 - **Atribución por pista.** El texto se atribuye a la identidad capturada con el audio, nunca a
   quien tiene la palabra cuando llega: una transcripción tardía es de quien la dijo (AD-15). El
   `user_id` sale del roster por `room_identity`.
+- **Habla solapada (AGI-67).** Si varias personas hablan a la vez, cada micrófono tiene su captura y
+  cada segmento su tarea de transcripción, así que ninguna voz espera a otra ni se mezcla con ella:
+  cada final queda con la identidad de su pista y sus propios tiempos, aunque los intervalos se
+  crucen. Lo que llega a la API y cómo se guarda está en
+  [atribución por hablante](contrato-worker-api.md#atribución-por-hablante-agi-67) y
+  [la transcripción guardada](contrato-worker-api.md#la-transcripción-guardada).
 - **Una sola línea de tiempo.** `start_ms` y `end_ms` son milisegundos desde que inició la daily
   (`started_at` del resultado), para todos; lo dicho antes del inicio queda en 0.
 - **Retraso (AGI-172).** Cada final deja en el log `Segment <id>: final text N s after the end of
@@ -339,3 +345,41 @@ La medición del criterio 1 se hace en una ceremonia real, no en las pruebas:
 4. Leer las líneas de retraso con `make logs s=agent | grep "after the end of speech"`. El criterio
    es de 3 a 5 s por segmento, con 3 s como objetivo; una línea en `WARNING` pasó de 5 s.
 5. Comprobar en la base del tenant que el resultado tiene los segmentos de cada persona, en orden.
+
+### Probar la atribución con tres personas (AGI-177, manual)
+
+La prueba del DoD de AGI-67 se hace en una ceremonia real, con personas hablando encima unas de
+otras:
+
+1. En el `.env`, `AGILINA_ENVIRONMENT=local` y `AGILINA_DEV_START_DAILY_AFTER_SECONDS` (por
+   ejemplo, 10). `make up`, `make stt` (deja el modelo cargado) y `make agent`. Conviene hacerla con
+   la GPU encendida (`stt/gpu.sh`): en CPU, tres segmentos decodificados a la vez pueden agotar el
+   tiempo de lectura de 10 s y perderse, y eso parecería una intervención sin atribuir.
+2. Tres personas del roster del sprint activo entran a la daily desde tres dispositivos, cada una
+   con audífonos (para que el micrófono de una no recoja la voz de otra).
+3. Una vez iniciada la daily, siguen este guion:
+   1. una persona habla sola;
+   2. dos personas hablan a la vez;
+   3. las tres hablan a la vez;
+   4. alguien dice en voz alta el nombre de otra persona («Angélica está bloqueada»).
+4. Todas salen. Al vaciarse la sala el worker entrega el resultado (`make logs s=agent` muestra
+   `Result of ceremony … delivered`, con el identificador de la ceremonia).
+5. En pgAdmin (URL y credenciales con `make credentials`), en la base del tenant (por ejemplo,
+   `agilina_acme`):
+
+   ```sql
+   SELECT position, user_id, start_ms, end_ms
+   FROM transcript_segment
+   WHERE ceremony_id = '<id de la ceremonia>'
+   ORDER BY position;
+   ```
+
+   Antes de concluir, `make logs s=agent | grep "was lost"` no debe mostrar nada: si se perdió
+   un segmento, o la daily pasó a modo degradado, el problema es de capacidad y no de atribución,
+   y la prueba se repite.
+
+   Comprobar que cada intervención quedó con el `user_id` de quien la dijo, que las solapadas
+   tienen cada una su propio hablante con tiempos que se cruzan, y que decir el nombre de otra
+   persona no cambió la atribución.
+6. La evidencia que va al pull request o al ticket lleva la posición, el hablante y los tiempos,
+   **nunca el texto**: las transcripciones son datos personales.

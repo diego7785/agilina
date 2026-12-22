@@ -1,6 +1,7 @@
 """The speech capture cuts a participant's microphone with the local VAD, offline (AD-36):
 one utterance per stretch of speech, a 16 kHz mono WAV attributed to the track it came
-from, timed at the end of the speech and not at the instant the VAD noticed it."""
+from, timed at the end of the speech and not at the instant the VAD noticed it. With
+several people at once, each stream keeps the identity of its own track (AGI-67)."""
 
 import asyncio
 import io
@@ -11,8 +12,9 @@ from livekit.agents import inference
 
 from agilina_agent.infrastructure.settings import REPO_ROOT
 from agilina_agent.infrastructure.vad_speech_capture import VadSpeechCapture
-from tests.agent.doubles import AudioFeed, FakeMonotonicClock
+from tests.agent.doubles import AudioFeed, FakeMonotonicClock, Microphones
 from tests.agent.doubles.livekit import FakeRoom
+from tests.shared.builders import ParticipantContextBuilder
 
 # A short synthetic sentence already in the repository (the speaches warmup).
 WARMUP_WAV = REPO_ROOT / "stt" / "warmup.wav"
@@ -49,6 +51,42 @@ async def test_one_sentence_is_one_utterance_of_its_speaker_as_a_16_khz_mono_wav
     assert utterance.speech_started < utterance.speech_ended < clock()
     assert feed.read_from == [DIEGO]
     assert feed.closed
+
+
+async def test_each_microphone_yields_utterances_only_from_what_its_own_track_carries() -> None:
+    diego, angelica, quiet = (str(ParticipantContextBuilder().build().user_id) for _ in range(3))
+    room = FakeRoom("acme-room")
+    room.already_in(diego, angelica, quiet)
+    # Two people say the same words at once and the third one stays silent: only the track
+    # that carries speech can yield an utterance, whatever was said.
+    microphones = Microphones(
+        {
+            diego: AudioFeed.from_wav(WARMUP_WAV).then_silence(1.0),
+            angelica: AudioFeed.from_wav(WARMUP_WAV).then_silence(1.0),
+            quiet: AudioFeed.silence(3.0),
+        }
+    )
+    capture = VadSpeechCapture(
+        room,  # type: ignore[arg-type]
+        monotonic=FakeMonotonicClock(2000.0),
+        frames_of=microphones.frames,
+    )
+
+    async def heard_from(identity: str) -> list[str]:
+        return [u.room_identity async for u in capture.utterances(identity)]
+
+    heard_diego, heard_angelica, heard_quiet = await asyncio.wait_for(
+        asyncio.gather(heard_from(diego), heard_from(angelica), heard_from(quiet)),
+        timeout=30.0,
+    )
+
+    assert heard_diego
+    assert heard_angelica
+    assert heard_quiet == []
+    for identity in (diego, angelica, quiet):
+        feed = microphones.feeds[identity]
+        assert feed.read_from == [identity]
+        assert feed.closed
 
 
 async def test_someone_who_is_not_in_the_room_yields_nothing() -> None:

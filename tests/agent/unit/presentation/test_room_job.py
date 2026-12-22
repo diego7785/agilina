@@ -6,7 +6,8 @@ sender is the identity LiveKit signed, and the room gets the ceremony state (AGI
 
 Once the daily starts, the microphone of every roster participant is transcribed; if the
 service fails, Agilina says so, the room shows «Sin facilitación» and the daily goes on;
-and when the job ends the whole transcript is delivered once (AGI-120)."""
+and when the job ends the whole transcript is delivered once (AGI-120), each segment with the
+identity of the track it was heard from, also when several people speak at once (AGI-67)."""
 
 import asyncio
 import json
@@ -642,6 +643,38 @@ async def test_when_the_job_ends_the_whole_transcript_is_delivered_once() -> Non
     ]
     assert result.present_participants == [diego.user_id]
     assert result.absent_participants == [angelica.user_id]
+
+
+async def test_three_people_speaking_at_once_are_delivered_each_with_their_own_identity() -> None:
+    daily = Daily(context=CeremonyContextBuilder().with_three_people().build())
+    diego, angelica, oscar = daily.context.participants
+    daily.ctx.room.already_in(daily.diego, daily.angelica, oscar.room_identity)
+    daily.transcriber.answers(f"{daily.diego}-1", "Ayer cerré la historia")
+    daily.transcriber.answers(f"{daily.angelica}-1", "Diego me desbloqueó")
+    daily.transcriber.answers(f"{oscar.room_identity}-1", "Hoy reviso las pruebas")
+    daily.capture.hears(
+        UtteranceBuilder().said_by(daily.diego).spanning(1001.0, 1005.0).build(),
+        UtteranceBuilder().said_by(daily.angelica).spanning(1002.0, 1004.0).build(),
+        UtteranceBuilder().said_by(oscar.room_identity).spanning(1003.0, 1006.0).build(),
+    )
+    await daily.run()
+    await daily.start_by(daily.diego)
+    await until(lambda: len(daily.heard()) == 3)
+    daily.clock.current = CLOSED_AT
+
+    await daily.job.finish()
+
+    [(_, result)] = daily.api.delivered
+    assert [
+        (s.user_id, s.room_identity, s.text, s.start_ms, s.end_ms) for s in result.segments
+    ] == [
+        (diego.user_id, diego.room_identity, "Ayer cerré la historia", 1000, 5000),
+        (angelica.user_id, angelica.room_identity, "Diego me desbloqueó", 2000, 4000),
+        (oscar.user_id, oscar.room_identity, "Hoy reviso las pruebas", 3000, 6000),
+    ]
+    assert all(s.room_identity == str(s.user_id) for s in result.segments)
+    assert result.present_participants == [diego.user_id, angelica.user_id, oscar.user_id]
+    assert result.absent_participants == []
 
 
 async def test_the_delivery_waits_for_the_final_of_who_was_speaking_at_the_close() -> None:

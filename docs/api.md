@@ -688,6 +688,8 @@ El resultado que el worker entrega al cerrar la ceremonia (cuerpo: `CeremonyResu
 transcripción atribuida y los eventos, que se guardan en una sola transacción. La entrega se
 reconoce por el SHA-256 del JSON canónico del `CeremonyResult`, así que el worker puede reintentar
 la misma sin duplicar nada. No dispara el post-procesamiento (AGI-26) ni cierra la sala (AGI-63).
+Cada segmento queda como una fila de `transcript_segment`, con su hablante y sus tiempos
+([la transcripción guardada](contrato-worker-api.md#la-transcripción-guardada)).
 
 | Estado | Cuerpo | Cuándo |
 | --- | --- | --- |

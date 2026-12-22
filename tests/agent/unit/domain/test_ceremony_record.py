@@ -1,5 +1,7 @@
 """The record of a daily keeps what was said attributed to the track it was heard from, in the
-order it was said, and becomes the result the API stores (AGI-120, criteria 3 and 5)."""
+order it was said, and becomes the result the API stores (AGI-120, criteria 3 and 5). Who said
+it comes from the identity of the track, never from the words: a name said aloud changes
+nothing, and two people who speak at once keep their own segments (AGI-67)."""
 
 import pytest
 
@@ -13,18 +15,6 @@ from tests.shared.builders import (
     CeremonyContextBuilder,
     ParticipantContextBuilder,
 )
-
-
-def _three_people() -> CeremonyContext:
-    return (
-        CeremonyContextBuilder()
-        .with_participants(
-            ParticipantContextBuilder().named("Diego").as_admin().in_turn(1).build(),
-            ParticipantContextBuilder().named("Angélica").in_turn(2).build(),
-            ParticipantContextBuilder().named("Oscar").in_turn(3).build(),
-        )
-        .build()
-    )
 
 
 def _identities(context: CeremonyContext) -> list[str]:
@@ -82,6 +72,49 @@ def test_segments_come_out_in_the_order_they_were_said_whatever_order_they_arriv
     assert texts == ["primero", "segundo", "tercero"]
 
 
+def test_each_of_three_people_is_attributed_to_the_track_they_were_heard_from() -> None:
+    context = CeremonyContextBuilder().with_three_people().build()
+    record = CeremonyRecord(context, STARTED_AT)
+
+    for turn, participant in enumerate(context.participants):
+        record.heard(participant.room_identity, f"Update {turn}", turn * 1000, turn * 1000 + 500)
+
+    assert [(s.user_id, s.room_identity) for s in record.result(CLOSED_AT).segments] == [
+        (participant.user_id, participant.room_identity) for participant in context.participants
+    ]
+
+
+def test_a_name_said_aloud_does_not_change_who_said_it() -> None:
+    context = CeremonyContextBuilder().with_three_people().build()
+    diego, angelica, oscar = context.participants
+    record = CeremonyRecord(context, STARTED_AT)
+
+    record.heard(diego.room_identity, "Angélica sigue bloqueada, Oscar la ayuda", 1000, 3000)
+
+    [segment] = record.result(CLOSED_AT).segments
+    assert (segment.user_id, segment.room_identity) == (diego.user_id, diego.room_identity)
+    assert segment.user_id not in {angelica.user_id, oscar.user_id}
+
+
+def test_two_people_starting_and_ending_together_keep_their_segments_in_a_fixed_order() -> None:
+    context = CeremonyContextBuilder().build()
+    diego, angelica = context.participants
+    said = {diego.room_identity: "Yo sigo con la API", angelica.room_identity: "Yo con la web"}
+    results = []
+    for arrival in ([diego, angelica], [angelica, diego]):
+        record = CeremonyRecord(context, STARTED_AT)
+        for participant in arrival:
+            record.heard(participant.room_identity, said[participant.room_identity], 2000, 4500)
+        results.append(record.result(CLOSED_AT).segments)
+
+    first, second = results
+    assert first == second
+    in_identity_order = sorted([diego, angelica], key=lambda p: p.room_identity)
+    assert [(s.user_id, s.room_identity, s.text, s.start_ms, s.end_ms) for s in first] == [
+        (p.user_id, p.room_identity, said[p.room_identity], 2000, 4500) for p in in_identity_order
+    ]
+
+
 def test_a_daily_that_went_well_is_completed_from_its_start_to_its_close() -> None:
     context = CeremonyContextBuilder().build()
     record = CeremonyRecord(context, STARTED_AT)
@@ -117,7 +150,7 @@ def test_a_degraded_daily_says_when_and_why_and_keeps_the_first_time() -> None:
 
 
 def test_present_and_absent_split_the_roster_in_turn_order() -> None:
-    context = _three_people()
+    context = CeremonyContextBuilder().with_three_people().build()
     diego, angelica, oscar = context.participants
     record = CeremonyRecord(context, STARTED_AT)
 

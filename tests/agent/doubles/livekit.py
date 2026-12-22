@@ -1,7 +1,8 @@
 """The part of a LiveKit job the room job touches: connecting, the room name, the
 agent's own attributes, its RPC methods and data messages, the people in the room and their
 arrivals and departures, waiting for the first person and the shutdown callbacks; the voice
-session the real synthesizer speaks through; and a participant's microphone, fed from a WAV."""
+session the real synthesizer speaks through; and a participant's microphone, fed from a WAV,
+alone or one per person in the room."""
 
 import asyncio
 import wave
@@ -264,6 +265,11 @@ class AudioFeed:
                 wav.readframes(wav.getnframes()), wav.getframerate(), staying_open=staying_open
             )
 
+    @classmethod
+    def silence(cls, seconds: float, *, sample_rate: int = 16000) -> "AudioFeed":
+        """A microphone that only carries silence, then ends."""
+        return cls(b"", sample_rate).then_silence(seconds)
+
     def then_silence(self, seconds: float) -> "AudioFeed":
         silence = b"\x00\x00" * int(seconds * self._sample_rate)
         return AudioFeed(
@@ -289,3 +295,17 @@ class AudioFeed:
                 await asyncio.Event().wait()
         finally:
             self.closed = True
+
+
+class Microphones:
+    """The microphones of several people at once: one ``AudioFeed`` per identity. ``frames``
+    reads the feed of the participant it is given, and fails for someone who has none."""
+
+    def __init__(self, feeds: dict[str, AudioFeed]) -> None:
+        self.feeds = dict(feeds)
+
+    def frames(self, participant: Any) -> AsyncIterator[rtc.AudioFrame]:
+        feed = self.feeds.get(participant.identity)
+        if feed is None:
+            raise AssertionError(f"No microphone for {participant.identity}")
+        return feed.frames(participant)

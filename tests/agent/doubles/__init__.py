@@ -9,6 +9,7 @@ from tests.agent.doubles.livekit import (
     AudioFeed,
     FakeJobContext,
     FakeLocalParticipant,
+    Microphones,
     PublishedData,
 )
 from tests.agent.doubles.speech import ScriptedSynthesizer
@@ -27,6 +28,7 @@ __all__ = [
     "FakeTokenEndpoint",
     "FakeTranscriber",
     "FakeWorkerTokens",
+    "Microphones",
     "PublishedData",
     "RecordedSleep",
     "RecordingBroadcaster",
