@@ -686,6 +686,30 @@ borra `AGILINA_STT_SIMULATED`, `AGILINA_STT_DEVICE` y `AGILINA_STT_COMPUTE_TYPE`
 La GPU en AWS se enciende solo para la ceremonia y se opera con `make gpu c=…`; el
 procedimiento está en [stt/README.md](../stt/README.md).
 
+### Probar la transcripción en vivo (AGI-120)
+
+En espera Agilina no transcribe, y el botón «Iniciar reunión diaria» todavía no existe (AGI-71).
+Para probar la transcripción en local hay un disparador de desarrollo:
+
+1. En el `.env`, con `AGILINA_ENVIRONMENT=local`, agrega
+   `AGILINA_DEV_START_DAILY_AFTER_SECONDS=10`. Fuera de `local` se ignora.
+2. `make stt` y `make agent` (el agente no se recarga solo: reinícialo si ya estaba corriendo).
+3. Entra a la daily desde la web. Agilina saluda en espera y, 10 s después, inicia la daily en
+   nombre del Administrador del roster: dice el saludo de inicio y desde ahí transcribe el
+   micrófono de cada participante del roster.
+4. `make logs s=agent` muestra `Development trigger: starting the daily …` y una línea
+   `Segment … final text N s after the end of speech` por cada frase. El texto no sale en el log.
+5. Al salir todos, la sala se cierra y el worker entrega la transcripción
+   (`Result of ceremony … delivered`); queda en la base del tenant.
+
+Para ver el modo degradado, detén speaches (`docker compose -f infra/docker-compose.yml
+--env-file .env stop stt`) con la daily iniciada y habla: Agilina dice que no puede escuchar, la
+tarjeta pasa a «Sin facilitación» y el resultado se entrega como `degraded`.
+
+En CPU el retraso no es representativo (2 a 3,5 s solo de transcripción): la medición del
+criterio se hace en la GPU, como explica
+[ciclo-de-vida-del-agente.md](ciclo-de-vida-del-agente.md#medir-el-retraso-agi-172-manual).
+
 ## Comandos frecuentes
 
 ```bash

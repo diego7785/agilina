@@ -60,11 +60,28 @@ class Settings(BaseSettings):
     elevenlabs_voice_es: str = ""
     elevenlabs_voice_en: str = ""
 
+    # Development trigger (AGI-120): until the «Iniciar reunión diaria» control arrives
+    # (AGI-71), the daily starts this many seconds after the standby greeting, on behalf of
+    # the Admin. Only honoured with AGILINA_ENVIRONMENT=local; unset, nothing starts.
+    dev_start_daily_after_seconds: float | None = None
+
     @field_validator("agent_pending_dir", mode="before")
     @classmethod
     def _default_pending_dir_when_empty(cls, value: object) -> object:
         # .env.example leaves it empty, and an empty path would be the working directory.
         return value or DEFAULT_PENDING_DIR
+
+    @field_validator("dev_start_daily_after_seconds", mode="before")
+    @classmethod
+    def _no_dev_trigger_when_empty(cls, value: object) -> object:
+        # .env.example leaves it empty, and an empty value means "no trigger", not an error.
+        return None if value == "" else value
+
+    def dev_start_daily_after(self) -> float | None:
+        """The wait of the development trigger, only in the local environment."""
+        if self.environment != "local":
+            return None
+        return self.dev_start_daily_after_seconds
 
     def worker_secret(self, slug: str) -> SecretStr:
         """The secret of the ``agilina-worker`` client of the tenant's realm, in

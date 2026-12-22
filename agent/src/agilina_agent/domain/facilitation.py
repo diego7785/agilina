@@ -157,7 +157,8 @@ class FacilitationMachine:
         """The transcription service does not respond.
 
         Agilina announces it out loud and the ceremony goes on without automatic
-        facilitation, instead of leaving the room silent waiting.
+        facilitation, instead of leaving the room silent waiting. AGI-120 has no way back:
+        the rest of that daily goes on without her; whether it should recover is pending.
         """
         self.state = FacilitationState.DEGRADED
         self.degradation_reason = reason

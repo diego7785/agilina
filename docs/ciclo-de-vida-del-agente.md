@@ -2,11 +2,14 @@
 
 Cómo llega Agilina a la sala de una ceremonia, qué hace mientras espera, cómo se entera la web de
 su estado y qué pasa cuando no llega (AGI-62), cómo habla y qué pasa cuando su voz falla
-(AGI-69), y cómo recibe los controles de la sala y avisa el estado de la ceremonia (AGI-65, detalle
-en [protocolo-sala.md](protocolo-sala.md)). Lo que el worker le pide a la API está en
+(AGI-69), cómo recibe los controles de la sala y avisa el estado de la ceremonia (AGI-65, detalle
+en [protocolo-sala.md](protocolo-sala.md)), y cómo transcribe la daily una vez iniciada, qué pasa si
+la transcripción no responde y cómo entrega la transcripción al cerrar (AGI-120, §10). Lo que el
+worker le pide a la API está en
 [contrato-worker-api.md](contrato-worker-api.md); por qué Agilina no manda audio a los detectores
 de LiveKit en la nube, en
-[AD-32](adr/0032-no-enviar-audio-a-los-detectores-de-livekit-en-la-nube.md).
+[AD-32](adr/0032-no-enviar-audio-a-los-detectores-de-livekit-en-la-nube.md), y por qué corta el
+audio con el VAD local, en [AD-36](adr/0036-segmentar-el-audio-con-el-vad-local.md).
 
 ```
 make agent ─► worker registrado en LiveKit (sin agent_name)
@@ -20,8 +23,12 @@ LiveKit despacha el trabajo ─► subproceso de esa ceremonia
                                  ├─ atiende el RPC agilina.control y manda la foto
                                  │  del estado de la ceremonia (tema agilina.ceremony)
                                  ├─ espera a la primera persona y saluda una vez
-                                 └─ queda en espera, sin transcribir
-                                      … hasta que la sala se cierra
+                                 ├─ queda en espera, sin transcribir
+                                 │    … hasta que alguien inicia la daily (start_daily)
+                                 ├─ transcribe el micrófono de cada participante del roster
+                                 │    (si la transcripción cae: lo anuncia y no_facilitation)
+                                 └─ al cerrarse la sala, entrega la transcripción completa
+                                      (POST /v1/ceremonies/{id}/result)
 ```
 
 ## 1. Registro del worker
@@ -49,7 +56,7 @@ que quedaron en disco sin que la API los aceptara (ver
   | Permiso | Valor | Para qué |
   | --- | --- | --- |
   | `can_publish` | sí, solo la fuente `MICROPHONE` | La voz de Agilina; ni cámara ni pantalla |
-  | `can_subscribe` | sí | Recibir el audio de la sala (en espera no se usa) |
+  | `can_subscribe` | sí | Recibir el audio de la sala (en espera no se lee; tras iniciar la daily se transcribe, §10) |
   | `can_update_metadata` | sí | Publicar su atributo `agilina.state` |
   | `can_publish_data` | sí | Responder el RPC de los controles y publicar el estado de la ceremonia en el tema `agilina.ceremony` (AGI-65) |
   | `hidden` | no | Aparece en la sala, como participante de tipo agente |
@@ -93,11 +100,12 @@ despachar, aunque el subproceso haya caído. Si Agilina cae, vuelve en la siguie
    Si la voz real no suena en 5 s o ElevenLabs la rechaza, el saludo se publica por escrito en
    `agilina.text` (§6), se registra el motivo y la reunión sigue.
 
-## 4. En espera, sin transcribir
+## 4. En espera, sin transcribir, hasta que inicia la daily
 
 En `standby` Agilina está suscrita al audio de la sala, pero **no lo lee**:
 
-- el transcriptor (`SpeachesTranscriber`) se inyecta en `RoomJob` y en espera nunca se llama: no hay
+- el transcriptor (`SpeachesTranscriber`) y la captura de voz (`VadSpeechCapture`) se inyectan en
+  `RoomJob` y en espera nunca se llaman: no se abre ningún stream de audio ni de VAD, no hay
   peticiones al servicio de transcripción ni consumo de GPU;
 - la `AgentSession` de la voz solo habla: sin STT, sin LLM, `vad=None`, `audio_input=False`,
   fin de turno manual e interrupciones apagadas (AD-32);
@@ -111,6 +119,24 @@ contra el roster y su rol, y responde con el resultado. Mientras ninguna histori
 control, un control válido se responde `not_available`; «Iniciar reunión diaria» llega con AGI-71.
 Con el contexto, al entrar manda a todos la foto del estado de la ceremonia (`waiting`) y después a
 cada persona que entra ([protocolo-sala.md](protocolo-sala.md)).
+
+### Iniciar la daily
+
+`RoomJob.start_daily(ctx, room_identity)` es **la única entrada a la daily**. Valida al emisor con
+la máquina de facilitación (`FacilitationMachine.start`: hoy solo el Administrador del roster; un
+segundo inicio no cambia nada), crea el registro de la ceremonia (`CeremonyRecord`, con la hora de
+inicio en UTC), empieza a transcribir (§10) y dice la plantilla `greeting` en el idioma del
+equipo. A la sala le avisa el estado de la ceremonia con la fase `in_progress`; el atributo
+`agilina.state` sigue en `standby`.
+
+Mientras no exista el botón «Iniciar reunión diaria» (AGI-71), la llama un **disparador de
+desarrollo**: con `AGILINA_DEV_START_DAILY_AFTER_SECONDS=N` en el `.env`, el agente inicia la daily
+N segundos después de su saludo de espera, en nombre del primer Administrador del roster, y lo
+deja en el log como `Development trigger: starting the daily …` (WARNING). Solo vale con
+`AGILINA_ENVIRONMENT=local`; en otro entorno se ignora y el log lo avisa al despachar cada sala.
+Sin la variable, la daily no inicia nunca. No es una regla de producto sobre quién inicia la daily,
+que sigue por decidir. Cuando llegue AGI-71, el manejador del control `start_daily` (AGI-65)
+llamará al mismo `start_daily` con la identidad firmada de quien pulsó, y el disparador se retira.
 
 ## 5. Fallo y salida
 
@@ -126,6 +152,17 @@ cada persona que entra ([protocolo-sala.md](protocolo-sala.md)).
 - **Salida normal:** el subproceso vive mientras viva la sala. La API crea la sala sin
   `empty_timeout`, así que LiveKit la cierra con su valor por defecto cuando se vacía; con eso
   termina el trabajo y corren los mismos *shutdown callbacks*.
+- **Entrega al cerrar (AGI-120):** si la daily se inició, el trabajo entrega su resultado **una
+  vez**, al terminar. Es un **solo** *shutdown callback*, en orden: `RoomJob.finish()` deja de
+  capturar, espera hasta 3 s (`FINALS_GRACE_SECONDS`) el texto final de los segmentos ya enviados,
+  arma el `CeremonyResult` y lo entrega con `POST /v1/ceremonies/{id}/result`; después se cierran
+  el transcriptor y el cliente de la API. Va en un solo callback porque LiveKit corre los
+  *shutdown callbacks* a la vez: separados, el cliente HTTP podría cerrarse antes de entregar. Se
+  registra antes de unirse a la sala, así que un fallo al unirse también cierra lo abierto (y no
+  entrega nada). La entrega guarda el resultado en disco antes del primer intento; si LiveKit
+  mata el proceso al vencer su `shutdown_process_timeout` (10 s por defecto), el worker lo reenvía
+  idéntico al arrancar ([contrato-worker-api.md](contrato-worker-api.md)). Un fallo de la entrega
+  se registra sin el contenido y no impide cerrar los clientes. En espera no se entrega nada.
 
 ## 6. Contrato con la web: `agilina.state`
 
@@ -136,7 +173,7 @@ va aquí: va por el tema `agilina.ceremony` ([protocolo-sala.md](protocolo-sala.
 | Clave | Valor | Lo publica | La web muestra |
 | --- | --- | --- | --- |
 | `agilina.state` | `standby` | El agente, con contexto | «En espera» |
-| `agilina.state` | `no_facilitation` | El agente, sin contexto | «Sin facilitación» |
+| `agilina.state` | `no_facilitation` | El agente, sin contexto, o en modo degradado cuando la transcripción no responde (§10) | «Sin facilitación» |
 | — | sin atributo, dentro del plazo | — | «Llegando…» |
 | — | sin atributo, plazo vencido | — | «No disponible» y el aviso |
 | `agilina.text` | la última frase que su voz no pudo decir | El agente, cuando ElevenLabs falla o no suena en 5 s | «Agilina no pudo hablar y lo dejó por escrito:» y la frase, en una región `aria-live` |
@@ -186,6 +223,9 @@ lee al registrarse); eso exige que la API lo despache al crear la sala y no se h
 - **Saludo:** «Agilina joined room …» y, sin llave de ElevenLabs, la línea `[simulated voice · …]`
   con el saludo; con llave, las líneas de la voz de §9 («ElevenLabs started speaking in N ms …» y
   «ElevenLabs spoke N characters …»).
+- **Transcripción:** `The daily of room … started`, una línea `Segment … final text N s after the
+  end of speech` por segmento (§10) y, al cerrar, `Result of ceremony … delivered`. En modo
+  degradado, `The transcription service did not answer segment …: degraded`.
 - **Pruebas automáticas:** las de `tests/agent/` y las de la sala en Karma y en la e2e, descritas en
   [testing.md](testing.md#de-punta-a-punta). La verificación con varias personas está en
   [sala-y-emision-del-token.md](sala-y-emision-del-token.md#probar-la-sala-contra-livekit).
@@ -236,3 +276,66 @@ Lo que dice Agilina sale de las plantillas (AD-19) y suena con ElevenLabs (AGI-6
   ignora. El worker la lee como `SecretStr`: no aparece en logs ni en `repr`. Se crea en
   elevenlabs.io → *Developers* → *API Keys*; si la cuenta lo permite, conviene restringirla a *Text
   to Speech* y ponerle un límite de créditos.
+
+## 10. Transcripción en vivo (AGI-120)
+
+Desde que la daily inicia (§4) hasta que el trabajo termina (§5), Agilina transcribe lo que dice
+cada participante. El flujo vive en `LiveTranscription`
+(`agent/src/agilina_agent/application/live_transcription.py`).
+
+- **Una captura por micrófono.** Al iniciar la daily se sigue a cada participante **del roster** que
+  ya está en la sala, y después a cada uno que entra. Agilina, otros agentes y quien no está en el
+  roster nunca se capturan: su audio no llega al servicio. `VadSpeechCapture` abre la pista del
+  micrófono de esa persona a 16 kHz mono y la pasa por un stream propio del VAD local de
+  livekit-agents (Silero, en el proceso, sin red,
+  [AD-36](adr/0036-segmentar-el-audio-con-el-vad-local.md)). Si la persona sale, su captura se
+  cierra; si vuelve, se abre otra.
+- **Segmentos.** Cada fin de voz del VAD (0,25 s de silencio) es un segmento (`Utterance`): el WAV
+  de lo dicho, la identidad de la pista y los instantes de inicio y fin de la voz. El worker le pone
+  su identificador, `<room_identity>-<n>`, y lo manda al servicio de transcripción (speaches,
+  [AD-33](adr/0033-servir-la-transcripcion-con-speaches-en-una-gpu-bajo-demanda.md)) en una tarea
+  propia: un segmento lento no frena al VAD ni a otra persona.
+- **Parcial y final.** Mientras speaches decodifica, cada parcial reemplaza al anterior en memoria
+  (`LiveTranscription.partials`); el final lo reemplaza y queda en el registro de la ceremonia.
+  Los parciales **nunca salen del worker**: no se registran en el log, no se muestran en la sala y no
+  van a la API. Un final vacío (un segmento sin palabras) no se guarda.
+- **Atribución por pista.** El texto se atribuye a la identidad capturada con el audio, nunca a
+  quien tiene la palabra cuando llega: una transcripción tardía es de quien la dijo (AD-15). El
+  `user_id` sale del roster por `room_identity`.
+- **Una sola línea de tiempo.** `start_ms` y `end_ms` son milisegundos desde que inició la daily
+  (`started_at` del resultado), para todos; lo dicho antes del inicio queda en 0.
+- **Retraso (AGI-172).** Cada final deja en el log `Segment <id>: final text N s after the end of
+  speech`: el segmento y los segundos desde el fin de la voz hasta el texto final, **nunca el
+  texto**. Pasa a `WARNING` por encima de 5 s (criterio de AGI-120: de 3 a 5 s, objetivo 3 s).
+- **Un segmento sin respuesta no es el servicio caído.** El adaptador lanza
+  `TranscriptionUnavailableError` también por un 503 pasajero, un evento mal formado o un segmento
+  largo que agota los 10 s de lectura en CPU. Por eso, cuando un segmento falla así, el worker
+  pregunta al servicio si está listo (`Transcriber.is_available`, `GET /health` y `GET /api/ps`):
+  si lo está, ese segmento se pierde (el log dice `Segment … was lost`, nunca el texto) y la daily
+  sigue transcribiéndose. Un error inesperado de un segmento también lo pierde solo a él.
+- **Modo degradado.** Si tras un segmento sin respuesta el servicio tampoco dice estar listo,
+  Agilina deja de capturar (no se manda más audio), la máquina pasa a `DEGRADED`, el registro
+  guarda el instante, `agilina.state` pasa a `no_facilitation` (la web muestra «Sin facilitación»),
+  la sala recibe la fase `degraded` y Agilina dice la plantilla `degraded` en el idioma del equipo («… Continúen sin mí»); si su voz
+  falla, la frase sale por escrito en `agilina.text`. La sala, las personas y el trabajo siguen
+  hasta que la sala se cierra, y el resultado se entrega igual, con estado `degraded` y lo que ya
+  se había transcrito antes de la caída. AGI-120 **no recupera** la transcripción en esa daily: no
+  se sondea el servicio ni se anuncia su regreso, y por eso la plantilla ya no promete «yo aviso
+  cuando vuelva». Si debe haber recuperación está **por decidir**; se propone como ticket aparte.
+  El detalle que va en el resultado es una frase fija, nunca la respuesta del servicio.
+- **Al cerrar.** Ver §5: se espera el final de los segmentos en curso y se entrega una vez.
+
+### Medir el retraso (AGI-172, manual)
+
+La medición del criterio 1 se hace en una ceremonia real, no en las pruebas:
+
+1. Encender la GPU (`stt/gpu.sh`, [AD-33](adr/0033-servir-la-transcripcion-con-speaches-en-una-gpu-bajo-demanda.md))
+   y apuntar `AGILINA_STT_URL` a ella. **No se mide en CPU**: ahí la transcripción sola tarda más
+   de 3 s.
+2. En el `.env`, `AGILINA_ENVIRONMENT=local` y `AGILINA_DEV_START_DAILY_AFTER_SECONDS` (por
+   ejemplo, 10). `make agent`.
+3. Dos personas entran a la daily desde dispositivos distintos, cada una con audífonos (para que
+   el micrófono de una no recoja la voz de la otra), y hablan por turnos y también encima.
+4. Leer las líneas de retraso con `make logs s=agent | grep "after the end of speech"`. El criterio
+   es de 3 a 5 s por segmento, con 3 s como objetivo; una línea en `WARNING` pasó de 5 s.
+5. Comprobar en la base del tenant que el resultado tiene los segmentos de cada persona, en orden.

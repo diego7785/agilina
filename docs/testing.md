@@ -198,6 +198,15 @@ dobles de LiveKit de `tests/agent/doubles/`, en espera el transcriptor nunca se 
 (`test_room_job.py`), la sesión de voz no usa detectores ni graba (`test_speech_synthesizers.py`)
 y si Agilina no logra entrar el trabajo termina y libera lo que abrió (`test_main.py`).
 
+De la transcripción en vivo (AGI-120), en pytest: el registro de la daily y su resultado, puros
+(`test_ceremony_record.py`); los parciales que se reemplazan, la atribución por pista de un final
+tardío, la base de tiempo, el log del retraso sin el texto, el modo degradado y la espera de los
+finales al cerrar, con `FakeTranscriber` y `FakeSpeechCapture` (`test_live_transcription.py`); el
+inicio de la daily, quién se captura, el anuncio del modo degradado y la entrega al cerrar
+(`test_room_job.py`); y el VAD local real, sin red, sobre `stt/warmup.wav`
+(`test_vad_speech_capture.py`). El retraso real se mide a mano en la GPU (AGI-172, ver
+[ciclo-de-vida-del-agente.md](ciclo-de-vida-del-agente.md#medir-el-retraso-agi-172-manual)).
+
 De la voz de Agilina (AGI-69), en pytest y con la sesión falsa de `tests/agent/doubles/livekit.py`:
 el modelo `eleven_v4_turbo`, la voz y el idioma de cada frase, la sesión sin reintentos, el corte a
 los 5 s sin audio (con un plazo corto en la prueba), cada respuesta de ElevenLabs con su motivo y su

@@ -11,6 +11,10 @@ class TranscriptSegment(ContractModel):
 
     The attribution is not computed by acoustic analysis: the identity arrives
     signed in the audio track token.
+
+    ``start_ms`` and ``end_ms`` are milliseconds since the daily started
+    (``CeremonyResult.started_at``), on one timeline for every speaker: two segments of
+    different people compare by them.
     """
 
     user_id: UUID

@@ -14,10 +14,12 @@ from agilina_agent import main
 from agilina_agent.infrastructure.http_agilina_api import HttpAgilinaApi
 from agilina_agent.infrastructure.pending_results import PendingResults
 from agilina_agent.infrastructure.settings import Settings
+from agilina_agent.infrastructure.speaches_transcriber import SpeachesTranscriber
 from agilina_agent.infrastructure.speech_synthesizers import (
     ElevenLabsSynthesizer,
     RecordingSynthesizer,
 )
+from agilina_agent.infrastructure.vad_speech_capture import VadSpeechCapture
 from agilina_agent.main import (
     agilina_api,
     entrypoint,
@@ -25,6 +27,7 @@ from agilina_agent.main import (
     speech_synthesizer,
     worker_options,
 )
+from agilina_agent.presentation.room_job import RoomJob
 from tests.agent.doubles import FakeJobContext
 from tests.shared.builders import TENANT, CeremonyResultBuilder
 
@@ -127,6 +130,21 @@ async def test_when_agilina_fails_to_join_the_job_ends_and_frees_what_it_opened(
     # LiveKit ends a job whose entrypoint raises and runs its shutdown callbacks; the people
     # stay in the room and the screen marks Agilina unavailable (CA7).
     monkeypatch.setattr(main, "get_settings", lambda: _settings(tmp_path))
+    closed: list[str] = []
+    delivered: list[object] = []
+
+    async def close_transcriber(self: SpeachesTranscriber) -> None:
+        closed.append("transcriber")
+
+    async def close_api(self: HttpAgilinaApi) -> None:
+        closed.append("api")
+
+    async def deliver(self: HttpAgilinaApi, tenant: str, result: object) -> None:
+        delivered.append(result)
+
+    monkeypatch.setattr(SpeachesTranscriber, "close", close_transcriber)
+    monkeypatch.setattr(HttpAgilinaApi, "close", close_api)
+    monkeypatch.setattr(HttpAgilinaApi, "deliver_result", deliver)
     failure = ConnectionError("LiveKit refused the agent")
     ctx = FakeJobContext("acme-room", connect_failure=failure)
 
@@ -135,9 +153,82 @@ async def test_when_agilina_fails_to_join_the_job_ends_and_frees_what_it_opened(
 
     assert raised.value is failure
     assert ctx.room.local_participant.attributes == {}
-    assert len(ctx.shutdown_callbacks) == 2
-    for close in ctx.shutdown_callbacks:
-        await close()
+    # One callback that delivers, then closes: LiveKit runs separate callbacks concurrently.
+    [finish_then_close] = ctx.shutdown_callbacks
+    await finish_then_close()
+    assert closed == ["transcriber", "api"]
+    assert delivered == []
+
+
+@pytest.mark.parametrize("delivery_fails", [False, True], ids=["delivered", "delivery_fails"])
+async def test_when_the_job_ends_it_delivers_first_and_then_closes_both_clients(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delivery_fails: bool
+) -> None:
+    monkeypatch.setattr(main, "get_settings", lambda: _settings(tmp_path))
+    steps: list[str] = []
+    failure = RuntimeError("delivery broke")
+
+    async def run_without_joining(job: RoomJob, ctx: object) -> None:
+        return None
+
+    async def finish(job: RoomJob) -> None:
+        steps.append("deliver")
+        if delivery_fails:
+            raise failure
+
+    async def close_transcriber(self: SpeachesTranscriber) -> None:
+        steps.append("transcriber")
+
+    async def close_api(self: HttpAgilinaApi) -> None:
+        steps.append("api")
+
+    monkeypatch.setattr(RoomJob, "run", run_without_joining)
+    monkeypatch.setattr(RoomJob, "finish", finish)
+    monkeypatch.setattr(SpeachesTranscriber, "close", close_transcriber)
+    monkeypatch.setattr(HttpAgilinaApi, "close", close_api)
+    ctx = FakeJobContext("acme-room")
+    await entrypoint(ctx)  # type: ignore[arg-type]
+    [finish_then_close] = ctx.shutdown_callbacks
+
+    if delivery_fails:
+        with pytest.raises(RuntimeError) as raised:
+            await finish_then_close()
+        assert raised.value is failure
+    else:
+        await finish_then_close()
+
+    # The result is delivered with the HTTP client still open, and both close regardless.
+    assert steps == ["deliver", "transcriber", "api"]
+
+
+@pytest.mark.parametrize(
+    ("environment", "expected"), [("local", 9.0), ("cloud", None)], ids=["local", "cloud"]
+)
+async def test_the_development_trigger_reaches_the_job_only_locally(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    environment: str,
+    expected: float | None,
+) -> None:
+    settings = _settings(tmp_path)
+    settings.environment = environment
+    settings.dev_start_daily_after_seconds = 9.0
+    monkeypatch.setattr(main, "get_settings", lambda: settings)
+    jobs: list[RoomJob] = []
+
+    async def run_without_joining(job: RoomJob, ctx: object) -> None:
+        jobs.append(job)
+
+    monkeypatch.setattr(RoomJob, "run", run_without_joining)
+    ctx = FakeJobContext("acme-room")
+
+    await entrypoint(ctx)  # type: ignore[arg-type]
+
+    [job] = jobs
+    assert job._dev_start_after == expected
+    assert isinstance(job._capture, VadSpeechCapture)
+    for callback in ctx.shutdown_callbacks:
+        await callback()
 
 
 def test_the_worker_listens_on_no_port_it_only_dials_out_to_livekit() -> None:
