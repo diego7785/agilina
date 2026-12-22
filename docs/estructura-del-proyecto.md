@@ -102,7 +102,10 @@ a otro contexto**: se hablan por los casos de uso o los eventos del otro.
 
 `shared/` no es un contexto: contiene lo transversal (configuración, base de
 datos, planificador, sondas de salud, quién llama y a qué equipo pertenece, y el
-formato de error común) con las mismas cuatro capas.
+formato de error común) con las mismas cuatro capas. El planificador
+([planificador.md](planificador.md), [AD-35](adr/0035-planificar-con-apscheduler-3-y-una-bitacora-propia.md))
+guarda lo programado en el almacén de APScheduler y cada intento en la tabla `job_run`, las dos en
+el catálogo; los casos de uso programan por el puerto `JobScheduler` y ninguno importa APScheduler.
 
 El **tenant es la organización** ([AD-29](adr/0029-un-tenant-es-una-organizacion-con-su-base-y-su-realm.md)):
 cada una tiene su base de datos, su realm de Keycloak y su login, y contiene equipos. El tenant se
@@ -132,13 +135,13 @@ api/
 ├── alembic.ini
 ├── migrations/                       Alembic, dos entornos (AD-29); la URL la da quien migra
 │   ├── tenant/versions/              El esquema de la base de cada tenant
-│   └── platform/versions/            El catálogo de tenants
+│   └── platform/versions/            El catálogo: los tenants y la bitácora del planificador (`job_run`)
 ├── src/agilina_api/
-│   ├── bootstrap/                    Raíz de composición: app.py (fábrica, lifespan, cableado), container.py (todo cableado a sus adaptadores reales), context_adapters/ (lo que conecta identity con teams), tenants.py (un grafo por tenant), migrate.py y tenant_admin.py (`make migrate`, `make tenant-add`) e invite.py (`make invite`)
+│   ├── bootstrap/                    Raíz de composición: app.py (fábrica, lifespan, cableado), container.py (todo cableado a sus adaptadores reales), context_adapters/ (lo que conecta identity con teams), tenants.py (un grafo por tenant), migrate.py y tenant_admin.py (`make migrate`, `make tenant-add`), invite.py (`make invite`), scheduling.py y scheduled_jobs.py (el planificador: sus tareas, su arranque y la función que llama cada trabajo guardado) y jobs.py (`make jobs`)
 │   ├── shared_kernel/                Bloques base del dominio: Entity, AggregateRoot, DomainEvent, DomainError
 │   ├── shared/
-│   │   ├── application/              Consultas de salud, los puertos Clock, UnitOfWork, Mailer y EmailRenderer, y los de acceso (AuthenticatedUsers y TeamAccess)
-│   │   ├── infrastructure/           settings, logging, base de datos, planificador, reloj, sonda SQL, correo SMTP y plantillas de correo (Jinja2)
+│   │   ├── application/              Consultas de salud, los puertos Clock, UnitOfWork, Mailer y EmailRenderer, los de acceso (AuthenticatedUsers y TeamAccess) y `scheduling/`: el planificador (ScheduleJob, RunScheduledJob con su política de reintentos, RecoverInterruptedRuns, ListJobRuns y sus puertos; AGI-55)
+│   │   ├── infrastructure/           settings, logging, base de datos, planificador (`scheduler/`: APScheduler y la bitácora `job_run` en SQL), reloj, sonda SQL, correo SMTP y plantillas de correo (Jinja2)
 │   │   └── presentation/http/        Router de salud, dependencias declaradas, acceso (current_user_id, current_team_member y current_team_admin) y el formato de error único (catálogo `ApiError`, manejadores, `request_id`; una tabla de errores por contexto)
 │   ├── identity/                     Contexto (HU-02): dominio (Invitation, AppUser), puertos y DTO de lectura, persistencia
 │   ├── teams/                        Contexto (HU-02 lo creó; HU-05 en adelante lo amplía): dominio (Team con sus membresías y TeamName), comandos, consultas, persistencia y API HTTP

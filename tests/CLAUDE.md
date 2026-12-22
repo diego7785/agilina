@@ -34,7 +34,7 @@ módulo cuando este se mueve.
 | `domain` | Unitarias puras, con builders, sin dobles ni servidores |
 | `application` | Casos de uso con los dobles en memoria de `doubles/`, que cumplen el mismo `Protocol` que los adaptadores |
 | `presentation` | La aplicación real con un cliente HTTP y los casos de uso doblados; verifican el contrato (estado, código de error, cabeceras), no la lógica |
-| `infrastructure` | Repositorios y consultas contra PostgreSQL real; Keycloak con `httpx.MockTransport` y además contra el real; SMTP con un `smtplib` falso. Un error que un servidor real casi no produce se simula con `doubles/database.py` |
+| `infrastructure` | Repositorios y consultas contra PostgreSQL real; Keycloak con `httpx.MockTransport` y además contra el real; SMTP con un `smtplib` falso; el planificador con APScheduler sobre `MemoryJobStore` y, en integración, con un reinicio real sobre el catálogo (`scheduler_catalog` deja la bitácora vacía). Un error que un servidor real casi no produce se simula con `doubles/database.py` |
 | `bootstrap` | El grafo se construye sin conectarse, la aplicación registra sus rutas, el ciclo de vida arranca y para el planificador, y los comandos del operador leen sus argumentos |
 
 ## Cómo se escribe

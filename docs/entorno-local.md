@@ -697,8 +697,9 @@ make logs s=api     # logs de un servicio (sin s=, de todos)
 make ps             # qué está corriendo
 make migrate        # crea y migra el catálogo y la base de cada tenant
 make mail-test to=a@b.com   # envía un correo de prueba con el SMTP configurado
+make jobs [status=failed] [job=…]   # el estado de los trabajos del planificador (planificador.md)
 make migration m="crear tabla equipos"   # migración vacía del esquema de los tenants: se escribe a mano, en SQL
-make migration-platform m="…"            # lo mismo, del catálogo de tenants
+make migration-platform m="…"            # lo mismo, del catálogo (tenants y bitácora del planificador)
 make tenant-add slug=wonka name="Wonka Industries" lang=en   # agrega un tenant (base, realm y catálogo)
 make tenants-dev                         # asegura los tenants de desarrollo (acme y ecomoda); se repite sin problema
 make tenant-realms                       # crea el realm de cada tenant del catálogo que no lo tenga

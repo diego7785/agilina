@@ -101,3 +101,13 @@ Si aparece un concepto nuevo, se agrega aquí antes de usarlo.
 | Adapter | Adaptador | Implementación concreta de un puerto para un proveedor |
 | Command / query | Comando / consulta | Operación que cambia estado / operación que solo lee |
 | Composition root | Raíz de composición | El único lugar que enlaza puertos con adaptadores |
+
+## Planificador
+
+| Código (EN) | Español | Qué es |
+| --- | --- | --- |
+| Task (`task`) | Tarea | Algo que la API sabe hacer en segundo plano, con un nombre estable (`scheduler.heartbeat`) y su política de reintentos (AGI-55) |
+| Job (`job_id`) | Trabajo | Una tarea programada con su expresión de tiempo (`AtInstant` o `Cron`), su tenant y sus argumentos. Programar de nuevo el mismo `job_id` lo reemplaza |
+| `JobRun` | Intento | Cada vez que un trabajo corre o va a correr: `pending`, `running`, `completed` o `failed`. Una fila de `job_run` |
+| `RetryPolicy` | Política de reintentos | Cuántos intentos tiene un trabajo y cuánto espera antes de cada uno; por defecto tres, a 1 y a 5 minutos ([planificador.md](planificador.md)) |
+| Heartbeat | Latido | El trabajo de prueba del planificador: a una hora fija solo dice que está vivo |
