@@ -66,7 +66,7 @@ El pipeline valida asunto y pie en cada pull request. El gancho de `pre-commit`
 empujar con:
 
 ```bash
-./.github/scripts/validar-commits.sh origin/main HEAD
+./.github/scripts/validate-commits.sh origin/main HEAD
 ```
 
 ## Pull requests
