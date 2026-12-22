@@ -45,6 +45,14 @@ class CeremonyContextBuilder:
     def with_participants(self, *participants: ParticipantContext) -> Self:
         return replace(self, participants=participants)
 
+    def with_three_people(self) -> Self:
+        """Diego (the Admin), Angélica and Oscar, in that turn order."""
+        return self.with_participants(
+            ParticipantContextBuilder().named("Diego").as_admin().in_turn(1).build(),
+            ParticipantContextBuilder().named("Angélica").in_turn(2).build(),
+            ParticipantContextBuilder().named("Oscar").in_turn(3).build(),
+        )
+
     def build(self) -> CeremonyContext:
         return CeremonyContext(
             tenant=self.tenant,

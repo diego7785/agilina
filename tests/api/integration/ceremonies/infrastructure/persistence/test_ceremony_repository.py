@@ -1,7 +1,8 @@
 """The ceremony repository against a real PostgreSQL: the result, its segments and its events
 stored in one transaction, and the lock that keeps two deliveries of the same ceremony from
 interleaving (AGI-64, AGI-126); one ceremony per occurrence of the daily, even when its
-participants join at the same time (AGI-59)."""
+participants join at the same time (AGI-59). Overlapping segments keep their speaker and their
+times as delivered (AGI-67)."""
 
 import asyncio
 import contextlib
@@ -55,21 +56,23 @@ def _digest(result: CeremonyResult) -> str:
 
 
 class Daily:
-    """Atlas's daily, stored, with Ana and Bruno in its active sprint."""
+    """Atlas's daily, stored, with Ana, Bruno and Carla in its active sprint."""
 
-    def __init__(self, ceremony: CeremonyBuilder, ana: UUID, bruno: UUID) -> None:
-        self.ceremony, self.ana, self.bruno = ceremony, ana, bruno
+    def __init__(self, ceremony: CeremonyBuilder, ana: UUID, bruno: UUID, carla: UUID) -> None:
+        self.ceremony, self.ana, self.bruno, self.carla = ceremony, ana, bruno, carla
 
     @classmethod
     async def stored(cls, session_factory) -> Self:
         ana, bruno = await stored_user(session_factory), await stored_user(session_factory)
+        carla = await stored_user(session_factory)
         team = await stored_team(
-            session_factory, TeamBuilder().with_admin(ana.id).with_member(bruno.id)
+            session_factory,
+            TeamBuilder().with_admin(ana.id).with_member(bruno.id).with_member(carla.id),
         )
         sprint = await stored_sprint(session_factory, SprintBuilder().for_team(team))
         ceremony = CeremonyBuilder().for_sprint(sprint)
         await stored_ceremony(session_factory, ceremony)
-        return cls(ceremony, ana.id, bruno.id)
+        return cls(ceremony, ana.id, bruno.id, carla.id)
 
     def result(self) -> CeremonyResultBuilder:
         """Ana and then Bruno spoke in their turns; Bruno's ends the ceremony."""
@@ -155,6 +158,54 @@ async def test_the_result_its_segments_and_its_events_are_stored_in_their_order(
         (0, CeremonyEventType.CEREMONY_STARTED, result.events[0].at, None),
         (1, CeremonyEventType.TURN_STARTED, result.events[1].at, daily.ana),
         (2, CeremonyEventType.CEREMONY_CLOSED, CLOSED_AT, None),
+    ]
+
+
+async def test_overlapping_segments_of_three_people_keep_their_speaker_and_times_in_order(
+    session_factory,
+):
+    daily = await Daily.stored(session_factory)
+    # As the worker delivers them: by when they were said, each attributed by its own track.
+    result = (
+        CeremonyResultBuilder()
+        .for_ceremony(daily.ceremony.ceremony_id)
+        .with_present(daily.ana, daily.bruno, daily.carla)
+        .with_segments(
+            TranscriptSegmentBuilder()
+            .said_by(daily.ana)
+            .saying("I closed AGI-64")
+            .spanning(1000, 5000)
+            .build(),
+            TranscriptSegmentBuilder()
+            .said_by(daily.bruno)
+            .saying("Ana is blocked")
+            .spanning(2000, 4000)
+            .build(),
+            TranscriptSegmentBuilder()
+            .said_by(daily.carla)
+            .saying("Today I review it")
+            .spanning(3000, 6000)
+            .build(),
+        )
+        .build()
+    )
+
+    await _deliver(_handler(session_factory), result)
+
+    ceremony_id = daily.ceremony.ceremony_id
+    async with session_factory() as session:
+        segments = (
+            await session.scalars(
+                select(TranscriptSegmentRow)
+                .where(TranscriptSegmentRow.ceremony_id == ceremony_id)
+                .order_by(TranscriptSegmentRow.position)
+            )
+        ).all()
+    team_id = daily.ceremony.team_id
+    assert [(s.position, s.team_id, s.user_id, s.text, s.start_ms, s.end_ms) for s in segments] == [
+        (0, team_id, daily.ana, "I closed AGI-64", 1000, 5000),
+        (1, team_id, daily.bruno, "Ana is blocked", 2000, 4000),
+        (2, team_id, daily.carla, "Today I review it", 3000, 6000),
     ]
 
 

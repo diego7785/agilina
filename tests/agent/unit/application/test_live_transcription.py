@@ -1,7 +1,9 @@
 """Live transcription of a started daily (AGI-120): partial and final per segment, the final
 attributed to the track it came from whenever it lands, one timeline since the daily
 started, the delay logged without the text, one failed segment lost without degrading
-while the service is still ready, and degraded mode once it is not."""
+while the service is still ready, and degraded mode once it is not. People who speak at
+once keep their own words and times, and a name said aloud does not move a segment to
+someone else (AGI-67)."""
 
 import asyncio
 import logging
@@ -11,7 +13,7 @@ import pytest
 from agilina_agent.application.errors import TranscriptionUnavailableError
 from agilina_agent.application.live_transcription import DEGRADATION_DETAIL, LiveTranscription
 from agilina_agent.domain.ceremony_record import CeremonyRecord
-from agilina_shared.contract import TranscriptSegment
+from agilina_shared.contract import CeremonyContext, TranscriptSegment
 from agilina_shared.enums import Language
 from tests.agent.builders import UtteranceBuilder
 from tests.agent.doubles import FakeMonotonicClock, FakeSpeechCapture, FakeTranscriber, until
@@ -21,16 +23,17 @@ DAILY_STARTED = 1000.0
 
 
 class Room:
-    """The daily of Diego and Angélica, started at monotonic second 1000."""
+    """The daily of Diego and Angélica (or of ``context``), started at monotonic second 1000."""
 
     def __init__(
         self,
         transcriber: FakeTranscriber | None = None,
         *,
+        context: CeremonyContext | None = None,
         announcement_failure: Exception | None = None,
     ) -> None:
-        self.context = CeremonyContextBuilder().in_language(Language.EN).build()
-        self.diego, self.angelica = (p.room_identity for p in self.context.participants)
+        self.context = context or CeremonyContextBuilder().in_language(Language.EN).build()
+        self.diego, self.angelica = (p.room_identity for p in self.context.participants[:2])
         self.record = CeremonyRecord(self.context, STARTED_AT)
         self.transcriber = transcriber or FakeTranscriber()
         self.capture = FakeSpeechCapture()
@@ -51,6 +54,12 @@ class Room:
         self.unavailable.append(detail)
         if self._announcement_failure is not None:
             raise self._announcement_failure
+
+    @property
+    def oscar(self) -> str:
+        """The third person of the roster: only a daily of three people has one."""
+        assert len(self.context.participants) >= 3, "This daily has no third person"
+        return self.context.participants[2].room_identity
 
     def segments(self) -> list[TranscriptSegment]:
         return self.record.result(CLOSED_AT).segments
@@ -106,6 +115,71 @@ async def test_a_late_final_is_attributed_to_who_said_it_not_to_who_speaks_now()
     assert [(s.user_id, s.text) for s in room.segments()] == [
         (diego.user_id, "Blocked by the API"),
         (angelica.user_id, "Today I test the room"),
+    ]
+
+
+async def test_three_people_speaking_over_each_other_each_keep_their_own_words_and_times() -> None:
+    room = Room(
+        context=CeremonyContextBuilder().with_three_people().in_language(Language.EN).build()
+    )
+    decoded = {identity: asyncio.Event() for identity in (room.diego, room.angelica, room.oscar)}
+    room.transcriber.answers(
+        f"{room.diego}-1", "The API is done", "The API", until=decoded[room.diego]
+    )
+    room.transcriber.answers(
+        f"{room.angelica}-1", "I am blocked", "I am", until=decoded[room.angelica]
+    )
+    room.transcriber.answers(
+        f"{room.oscar}-1", "I will review it", "I will", until=decoded[room.oscar]
+    )
+    room.capture.hears(
+        UtteranceBuilder().said_by(room.diego).spanning(1001.0, 1005.0).build(),
+        UtteranceBuilder().said_by(room.angelica).spanning(1002.0, 1004.0).build(),
+        UtteranceBuilder().said_by(room.oscar).spanning(1003.0, 1006.0).build(),
+    )
+
+    for identity in decoded:
+        room.live.follow(identity)
+    await until(lambda: len(room.live.partials) == 3)
+
+    # Three microphones, three segments decoding at the same time, none waiting for another.
+    assert room.live.partials == {
+        f"{room.diego}-1": "The API",
+        f"{room.angelica}-1": "I am",
+        f"{room.oscar}-1": "I will",
+    }
+    assert room.live.followed == {room.diego, room.angelica, room.oscar}
+
+    for identity in (room.oscar, room.angelica, room.diego):
+        decoded[identity].set()
+        await until(lambda identity=identity: f"{identity}-1" not in room.live.partials)
+    await until(lambda: len(room.segments()) == 3)
+
+    diego, angelica, oscar = room.context.participants
+    assert [
+        (s.user_id, s.room_identity, s.text, s.start_ms, s.end_ms) for s in room.segments()
+    ] == [
+        (diego.user_id, room.diego, "The API is done", 1000, 5000),
+        (angelica.user_id, room.angelica, "I am blocked", 2000, 4000),
+        (oscar.user_id, room.oscar, "I will review it", 3000, 6000),
+    ]
+
+
+async def test_a_name_said_aloud_keeps_the_segment_with_the_track_it_came_from() -> None:
+    room = Room(
+        context=CeremonyContextBuilder().with_three_people().in_language(Language.EN).build()
+    )
+    room.transcriber.answers(f"{room.diego}-1", "Angélica is blocked, Oscar will help her")
+    room.capture.hears(UtteranceBuilder().said_by(room.diego).build())
+
+    room.live.follow(room.diego)
+    room.live.follow(room.angelica)
+    room.live.follow(room.oscar)
+    await until(lambda: bool(room.segments()))
+
+    diego = room.context.participants[0]
+    assert [(s.user_id, s.room_identity, s.text) for s in room.segments()] == [
+        (diego.user_id, room.diego, "Angélica is blocked, Oscar will help her")
     ]
 
 
