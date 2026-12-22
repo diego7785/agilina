@@ -1,9 +1,9 @@
 # Decisiones arquitectónicas
 
-Las decisiones AD-01 a AD-20 están en el documento de
-arquitectura del Sprint 0. De aquí en adelante, cada decisión que cambie la
-forma del sistema se registra como un archivo en esta carpeta, numerado y
-enlazado desde el pull request que la aplica.
+Las decisiones AD-01 a AD-20 son del Sprint 0 y están resumidas en
+[0001-0020-decisiones-del-sprint-0.md](0001-0020-decisiones-del-sprint-0.md).
+Desde AD-21, cada decisión que cambie la forma del sistema se registra como un
+archivo en esta carpeta, numerado y enlazado desde el pull request que la aplica.
 
 ```
 docs/adr/0021-titulo-corto.md
