@@ -69,7 +69,7 @@ def test_the_admission_lets_the_identity_join_only_that_room_until_the_clock_say
         "canPublish": True,
         "canPublishSources": ["microphone"],
         "canSubscribe": True,
-        "canPublishData": False,
+        "canPublishData": True,
     }
 
 

@@ -161,7 +161,10 @@ test('with a sprint in progress the switch is disabled and says the sprint must 
   await fillDailyTime(bogotaTimeIn(180));
   await page.getByTestId(`sprint-participant-${EMAIL}`).locator('input').check();
   await page.getByTestId('sprint-submit').click();
-  await expect(page.getByTestId('sprint-submit')).toBeEnabled();
+  // The sprint is saved before going on: the toast says so, and what was typed is now the saved
+  // sprint, so there is nothing new to save.
+  await expect(page.getByTestId('toast-success').last()).toHaveText(/Sprint guardado\./);
+  await expect(page.getByTestId('sprint-submit')).toBeDisabled();
 
   await page.getByTestId('settings-tab-team').click();
 

@@ -1,13 +1,15 @@
 """Agilina publishes its state, waits for the first person and greets once per room on
 standby without transcribing (CA2-CA6). Without the context there is no facilitation:
 Agilina says so in the room (CA5). What the voice cannot say is shown as text in the
-room, and the ceremony goes on (AGI-69, CA4).
+room, and the ceremony goes on (AGI-69, CA4). The room controls arrive as an RPC whose
+sender is the identity LiveKit signed, and the room gets the ceremony state (AGI-65).
 
 Once the daily starts, the microphone of every roster participant is transcribed; if the
 service fails, Agilina says so, the room shows «Sin facilitación» and the daily goes on;
 and when the job ends the whole transcript is delivered once (AGI-120)."""
 
 import asyncio
+import json
 import logging
 
 import pytest
@@ -22,6 +24,14 @@ from agilina_shared import room_name_for
 from agilina_shared.contract import CeremonyContext, TranscriptSegment
 from agilina_shared.enums import CeremonyEventType, CeremonyStatus, Language
 from agilina_shared.i18n import render_text
+from agilina_shared.room_protocol import (
+    CONTROL_METHOD,
+    CeremonyPhase,
+    CeremonyState,
+    ControlOutcome,
+    ControlType,
+    RejectionReason,
+)
 from tests.agent.builders import UtteranceBuilder
 from tests.agent.doubles import (
     FakeAgilinaApi,
@@ -31,6 +41,8 @@ from tests.agent.doubles import (
     FakeSpeechCapture,
     FakeTranscriber,
     RecordedSleep,
+    RecordingBroadcaster,
+    RecordingControlHandler,
     ScriptedSynthesizer,
     until,
 )
@@ -63,6 +75,7 @@ class Daily:
         self.transcriber = transcriber or FakeTranscriber()
         self.synthesizer = synthesizer or ScriptedSynthesizer()
         self.capture = FakeSpeechCapture()
+        self.broadcaster = RecordingBroadcaster()
         self.clock = FakeClock(STARTED_AT)
         self.monotonic = FakeMonotonicClock(1000.0)
         self.sleep = RecordedSleep()
@@ -77,6 +90,7 @@ class Daily:
             monotonic=self.monotonic,
             sleep=self.sleep,
             dev_start_after=dev_start_after,
+            broadcaster_for=self.broadcaster.for_room,
         )
 
     @property
@@ -104,7 +118,12 @@ async def test_without_the_context_agilina_announces_it_and_does_not_facilitate(
     api = FakeAgilinaApi(context=None)
     synthesizer = RecordingSynthesizer()
     job = RoomJob(
-        api, synthesizer, FakeTranscriber(), default_language=language, capture=FakeSpeechCapture()
+        api,
+        synthesizer,
+        FakeTranscriber(),
+        default_language=language,
+        capture=FakeSpeechCapture(),
+        broadcaster_for=RecordingBroadcaster().for_room,
     )
     ctx = FakeJobContext(room_name_for(TENANT, ceremony_id))
 
@@ -128,6 +147,7 @@ async def test_a_room_not_named_after_a_ceremony_is_announced_without_asking_the
         FakeTranscriber(),
         default_language=Language.ES,
         capture=FakeSpeechCapture(),
+        broadcaster_for=RecordingBroadcaster().for_room,
     )
     ctx = FakeJobContext(room_name)
 
@@ -149,6 +169,7 @@ async def test_with_the_context_the_facilitation_is_created_for_that_ceremony() 
         FakeTranscriber(),
         default_language=Language.ES,
         capture=FakeSpeechCapture(),
+        broadcaster_for=RecordingBroadcaster().for_room,
     )
     ctx = FakeJobContext(context.room)
 
@@ -178,6 +199,7 @@ async def test_with_the_context_agilina_greets_once_in_the_team_language(
         FakeTranscriber(),
         default_language=default_language,
         capture=FakeSpeechCapture(),
+        broadcaster_for=RecordingBroadcaster().for_room,
     )
 
     await job.run(FakeJobContext(context.room))
@@ -199,6 +221,7 @@ async def test_with_the_context_agilina_publishes_it_is_on_standby() -> None:
         FakeTranscriber(),
         default_language=Language.ES,
         capture=FakeSpeechCapture(),
+        broadcaster_for=RecordingBroadcaster().for_room,
     )
     ctx = FakeJobContext(context.room)
 
@@ -216,6 +239,7 @@ async def test_agilina_waits_for_the_first_person_before_speaking() -> None:
         FakeTranscriber(),
         default_language=Language.ES,
         capture=FakeSpeechCapture(),
+        broadcaster_for=RecordingBroadcaster().for_room,
     )
     ctx = FakeJobContext(context.room, nobody_yet=True)
 
@@ -248,6 +272,7 @@ async def test_on_standby_agilina_never_captures_nor_calls_the_transcriber(
         transcriber,
         default_language=Language.ES,
         capture=capture,
+        broadcaster_for=RecordingBroadcaster().for_room,
     )
     ctx = FakeJobContext(context.room)
     ctx.room.already_in(*(p.room_identity for p in context.participants))
@@ -273,6 +298,7 @@ async def test_a_greeting_the_voice_cannot_say_is_shown_as_text(has_context: boo
         FakeTranscriber(),
         default_language=Language.ES,
         capture=FakeSpeechCapture(),
+        broadcaster_for=RecordingBroadcaster().for_room,
     )
     ctx = FakeJobContext(context.room)
 
@@ -294,6 +320,7 @@ async def test_a_greeting_the_voice_says_shows_no_text() -> None:
         FakeTranscriber(),
         default_language=Language.ES,
         capture=FakeSpeechCapture(),
+        broadcaster_for=RecordingBroadcaster().for_room,
     )
     ctx = FakeJobContext(context.room)
 
@@ -310,6 +337,7 @@ async def test_the_text_goes_away_once_the_voice_is_heard_again() -> None:
         FakeTranscriber(),
         default_language=Language.ES,
         capture=FakeSpeechCapture(),
+        broadcaster_for=RecordingBroadcaster().for_room,
     )
     ctx = FakeJobContext(context.room)
     attributes = ctx.room.local_participant.attributes
@@ -451,6 +479,25 @@ async def test_the_development_trigger_needs_an_admin_in_the_roster() -> None:
 
     assert daily.sleep.waits == []
     assert daily.job.record is None
+
+
+async def test_the_room_sees_the_daily_in_progress_and_then_degraded_when_the_service_fails() -> (
+    None
+):
+    daily = Daily(transcriber=FakeTranscriber(failing=True))
+    daily.ctx.room.already_in(daily.diego)
+    daily.capture.hears(UtteranceBuilder().said_by(daily.diego).build())
+    await daily.run()
+
+    await daily.start_by(daily.diego)
+    await until(lambda: daily.attributes[STATE_ATTRIBUTE] == "no_facilitation")
+
+    # To everyone (None): waiting when Agilina joins, in progress at the start, then degraded.
+    assert [(state.phase, to) for state, to in daily.broadcaster.states] == [
+        (CeremonyPhase.WAITING, None),
+        (CeremonyPhase.IN_PROGRESS, None),
+        (CeremonyPhase.DEGRADED, None),
+    ]
 
 
 # --------------------------------------------------------------- degraded mode (AGI-120) --
@@ -669,3 +716,114 @@ async def test_a_delivery_that_fails_does_not_raise_nor_log_the_transcript(
     assert len(daily.api.delivered) == 1
     assert "was not delivered (RuntimeError)" in caplog.text
     assert "Algo privado" not in caplog.text
+
+
+# ------------------------------------------------------- controls (AGI-65) --
+def _job(
+    context: CeremonyContext | None,
+    broadcaster: RecordingBroadcaster | None = None,
+    handler: RecordingControlHandler | None = None,
+) -> RoomJob:
+    return RoomJob(
+        FakeAgilinaApi(context=context),
+        RecordingSynthesizer(),
+        FakeTranscriber(),
+        default_language=Language.ES,
+        capture=FakeSpeechCapture(),
+        broadcaster_for=(broadcaster or RecordingBroadcaster()).for_room,
+        handlers=None if handler is None else dict.fromkeys(ControlType, handler),
+    )
+
+
+async def _send(ctx: FakeJobContext, caller_identity: str, payload: str) -> ControlOutcome:
+    answer = await ctx.room.local_participant.perform_rpc_from(
+        caller_identity, CONTROL_METHOD, payload
+    )
+    return ControlOutcome.model_validate_json(answer)
+
+
+async def test_a_control_of_the_roster_with_the_right_role_is_accepted_over_rpc() -> None:
+    admin = ParticipantContextBuilder().named("Diego").as_admin().in_turn(1).build()
+    context = CeremonyContextBuilder().with_participants(admin).build()
+    handler = RecordingControlHandler()
+    ctx = FakeJobContext(context.room)
+    await _job(context, handler=handler).run(ctx)
+
+    outcome = await _send(ctx, admin.room_identity, '{"v": 1, "type": "end_ceremony"}')
+
+    assert outcome == ControlOutcome.accepted()
+    assert [sender for sender, _ in handler.handled] == [admin]
+
+
+async def test_the_sender_is_the_signed_identity_and_not_the_one_in_the_message() -> None:
+    """A member writes the admin's identity in the message: LiveKit's wins (CA2)."""
+    admin = ParticipantContextBuilder().named("Diego").as_admin().in_turn(1).build()
+    member = ParticipantContextBuilder().named("Angélica").in_turn(2).build()
+    context = CeremonyContextBuilder().with_participants(admin, member).build()
+    handler = RecordingControlHandler()
+    ctx = FakeJobContext(context.room)
+    await _job(context, handler=handler).run(ctx)
+    spoofed = json.dumps({"v": 1, "type": "end_ceremony", "sender": admin.room_identity})
+
+    outcome = await _send(ctx, member.room_identity, spoofed)
+
+    assert outcome == ControlOutcome.rejected(RejectionReason.ROLE_NOT_ALLOWED)
+    assert handler.handled == []
+
+
+async def test_a_control_from_outside_the_roster_is_rejected_over_rpc() -> None:
+    context = CeremonyContextBuilder().build()
+    handler = RecordingControlHandler()
+    ctx = FakeJobContext(context.room)
+    await _job(context, handler=handler).run(ctx)
+
+    outcome = await _send(ctx, "not-invited", '{"v": 1, "type": "start_daily"}')
+
+    assert outcome == ControlOutcome.rejected(RejectionReason.NOT_IN_ROSTER)
+    assert handler.handled == []
+
+
+async def test_without_the_context_controls_are_answered_with_no_facilitation() -> None:
+    context = CeremonyContextBuilder().build()
+    broadcaster = RecordingBroadcaster()
+    ctx = FakeJobContext(context.room)
+    await _job(None, broadcaster).run(ctx)
+
+    outcome = await _send(ctx, "anyone", '{"v": 1, "type": "start_daily"}')
+
+    assert outcome == ControlOutcome.rejected(RejectionReason.NO_FACILITATION)
+    assert broadcaster.states == []
+    assert broadcaster.room is None
+
+
+async def test_until_its_story_arrives_a_valid_control_is_not_available() -> None:
+    admin = ParticipantContextBuilder().as_admin().build()
+    context = CeremonyContextBuilder().with_participants(admin).build()
+    ctx = FakeJobContext(context.room)
+    await _job(context).run(ctx)
+
+    outcome = await _send(ctx, admin.room_identity, '{"v": 1, "type": "start_daily"}')
+
+    assert outcome == ControlOutcome.rejected(RejectionReason.NOT_AVAILABLE)
+
+
+async def test_those_already_in_the_room_get_the_state_of_the_ceremony() -> None:
+    context = CeremonyContextBuilder().build()
+    broadcaster = RecordingBroadcaster()
+    ctx = FakeJobContext(context.room)
+
+    await _job(context, broadcaster).run(ctx)
+
+    assert broadcaster.room is ctx.room
+    assert broadcaster.states == [(CeremonyState(phase=CeremonyPhase.WAITING), None)]
+
+
+async def test_whoever_joins_late_gets_the_state_only_for_them() -> None:
+    context = CeremonyContextBuilder().build()
+    broadcaster = RecordingBroadcaster()
+    ctx = FakeJobContext(context.room)
+    await _job(context, broadcaster).run(ctx)
+
+    await ctx.room.someone_joins("late-arrival")
+
+    assert broadcaster.states[-1] == (CeremonyState(phase=CeremonyPhase.WAITING), "late-arrival")

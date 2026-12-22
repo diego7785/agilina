@@ -103,8 +103,8 @@ Las capas apuntan hacia adentro: `presentation` e `infrastructure` → `applicat
 ## Migraciones
 
 - Hay dos entornos de Alembic: `tenant` (el esquema de cada base de tenant: identidad y equipos) y
-  `platform` (el catálogo de tenants). Se escriben **a mano, en SQL**, en
-  `migrations/tenant/versions/` o `migrations/platform/versions/`. El *autogenerate* de Alembic
+  `platform` (el catálogo de tenants y la bitácora del planificador, `job_run`). Se escriben **a
+  mano, en SQL**, en `migrations/tenant/versions/` o `migrations/platform/versions/`. El *autogenerate* de Alembic
   propone borrar columnas reales y no se usa. `make migration m="…"` crea una revisión vacía del
   esquema de los tenants y `make migration-platform m="…"` una del catálogo; `make migrate` aplica
   las del catálogo y después las de **todos** los tenants.

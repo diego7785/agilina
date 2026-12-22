@@ -5,6 +5,7 @@ registers without a name so LiveKit dispatches every room to it."""
 from pathlib import Path
 
 import pytest
+import yaml
 from livekit.agents import WorkerOptions
 from livekit.protocol.models import TrackSource
 from pydantic import SecretStr
@@ -29,6 +30,8 @@ from agilina_agent.main import (
 from agilina_agent.presentation.room_job import RoomJob
 from tests.agent.doubles import FakeJobContext
 from tests.shared.builders import TENANT, CeremonyResultBuilder
+
+COMPOSE_FILE = Path(__file__).resolve().parents[3] / "infra" / "docker-compose.yml"
 
 # Nothing listens on the discard port: every connection is refused at once.
 NOBODY = "http://127.0.0.1:9"
@@ -81,7 +84,9 @@ def test_the_worker_registers_for_automatic_dispatch(
     assert options.entrypoint_fnc is entrypoint
 
 
-def test_the_agent_can_listen_speak_and_publish_its_state_but_not_data(tmp_path: Path) -> None:
+def test_the_agent_can_listen_speak_publish_its_state_and_use_the_data_channel(
+    tmp_path: Path,
+) -> None:
     permissions = worker_options(_settings(tmp_path)).permissions
 
     assert permissions.can_subscribe
@@ -89,7 +94,8 @@ def test_the_agent_can_listen_speak_and_publish_its_state_but_not_data(tmp_path:
     # Only its voice: no camera or screen share.
     assert permissions.can_publish_sources == [TrackSource.MICROPHONE]
     assert permissions.can_update_metadata
-    assert not permissions.can_publish_data
+    # Answering the room controls (an RPC) and publishing the ceremony state (AGI-65).
+    assert permissions.can_publish_data
     # Agilina must show up in the participant list.
     assert not permissions.hidden
 
@@ -223,3 +229,14 @@ async def test_the_development_trigger_reaches_the_job_only_locally(
     assert isinstance(job._capture, VadSpeechCapture)
     for callback in ctx.shutdown_callbacks:
         await callback()
+
+
+def test_the_worker_listens_on_no_port_it_only_dials_out_to_livekit() -> None:
+    """CA6 of AGI-65: controls and state ride on the connection the worker opens to LiveKit,
+    so its container publishes no port, exposes none and does not share the host's network."""
+    services = yaml.safe_load(COMPOSE_FILE.read_text(encoding="utf-8"))["services"]
+    agent = services["agent"]
+
+    assert "ports" not in agent
+    assert "expose" not in agent
+    assert agent.get("network_mode") != "host"

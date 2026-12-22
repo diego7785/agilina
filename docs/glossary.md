@@ -62,7 +62,9 @@ Si aparece un concepto nuevo, se agrega aquí antes de usarlo.
 | `CeremonyContext` | Contexto de la ceremonia | Lo que el worker necesita saber antes de entrar a la sala. Lleva el `tenant` de la ceremonia, con el que el worker elige el realm en el que se autentica |
 | `CeremonyResult` | Resultado de la ceremonia | Lo que el worker entrega a la API al cerrar: la transcripción atribuida y los eventos |
 | `CeremonyEvent` | Evento de la ceremonia | Algo que pasó en la ceremonia, con su instante UTC y, si es de un participante, su `user_id`. Su tipo (`CeremonyEventType`) es uno de `ceremony_started`, `turn_started`, `turn_ended`, `degraded` y `ceremony_closed` |
-| `Roster` | Roster | Lista ordenada de los participantes convocados y su rol |
+| `Roster` | Roster | Lista ordenada de los participantes convocados y su rol. Es contra lo que el agente valida cada control de la sala (AGI-65) |
+| Room control (`Control`) | Control de la sala | Lo que una persona le pide a Agilina desde la sala: `start_daily`, `end_turn`, `end_ceremony` o `modal_response`. Viaja como RPC al agente (`agilina.control`), nunca por la API; el emisor es la identidad firmada por LiveKit. El agente responde aceptado o rechazado con un motivo (`not_in_roster`, `role_not_allowed`…) ([protocolo de la sala](protocolo-sala.md)) |
+| `CeremonyState` (`ceremony_state`) | Estado de la ceremonia (en la sala) | La foto que el agente manda por el tema `agilina.ceremony`: la fase (`waiting`, `in_progress`, `closed`, `degraded`) y de quién es el turno. No es `CeremonyStatus` (el de la API) ni el estado de Agilina (`agilina.state`) |
 | Turn | Turno | El momento en que un participante habla; los turnos siguen un orden fijo |
 | `turn_order` | Orden de turno | Posición del participante en la ronda, desde 1 |
 | Silence threshold | Umbral de silencio (X) | Segundos de silencio tras los que Agilina pregunta |
@@ -77,7 +79,7 @@ Si aparece un concepto nuevo, se agrega aquí antes de usarlo.
 | Listener | Oyente | Participante que está en la sala sin micrófono (lo negó, no tiene o requiere HTTPS): escucha al equipo, pero nadie lo escucha. Puede reintentar el micrófono sin salir |
 | `room_identity` | Identidad de sala | Identidad con la que alguien entra a LiveKit, `str(user_id)`; con ella se atribuye lo que dice, sin diarización |
 | `TranscriptSegment` | Segmento de transcripción | Fragmento final de texto atribuido a quien lo dijo, con marcas de tiempo: `start_ms` y `end_ms` son milisegundos desde que inició la daily, en una sola línea de tiempo para todos |
-| `Utterance` | Segmento de voz | Lo que una persona dijo entre dos pausas, cortado por el VAD local de su micrófono: el audio, la identidad de la pista de la que salió y cuándo empezó y terminó la voz. Es lo que el worker manda a transcribir (AD-34) |
+| `Utterance` | Segmento de voz | Lo que una persona dijo entre dos pausas, cortado por el VAD local de su micrófono: el audio, la identidad de la pista de la que salió y cuándo empezó y terminó la voz. Es lo que el worker manda a transcribir (AD-36) |
 | Partial (`TranscriptUpdate` con `is_final=False`) | Parcial | El texto de un segmento mientras se decodifica; cada uno reemplaza al anterior y el final lo reemplaza. Vive solo en la memoria del worker: no se registra, no se muestra ni va a la API |
 | Development trigger (`AGILINA_DEV_START_DAILY_AFTER_SECONDS`) | Disparador de desarrollo | Inicia la daily en local, en nombre del Administrador, mientras no exista el botón «Iniciar reunión diaria» (AGI-71). No es una regla de producto |
 
@@ -102,3 +104,13 @@ Si aparece un concepto nuevo, se agrega aquí antes de usarlo.
 | Adapter | Adaptador | Implementación concreta de un puerto para un proveedor |
 | Command / query | Comando / consulta | Operación que cambia estado / operación que solo lee |
 | Composition root | Raíz de composición | El único lugar que enlaza puertos con adaptadores |
+
+## Planificador
+
+| Código (EN) | Español | Qué es |
+| --- | --- | --- |
+| Task (`task`) | Tarea | Algo que la API sabe hacer en segundo plano, con un nombre estable (`scheduler.heartbeat`) y su política de reintentos (AGI-55) |
+| Job (`job_id`) | Trabajo | Una tarea programada con su expresión de tiempo (`AtInstant` o `Cron`), su tenant y sus argumentos. Programar de nuevo el mismo `job_id` lo reemplaza |
+| `JobRun` | Intento | Cada vez que un trabajo corre o va a correr: `pending`, `running`, `completed` o `failed`. Una fila de `job_run` |
+| `RetryPolicy` | Política de reintentos | Cuántos intentos tiene un trabajo y cuánto espera antes de cada uno; por defecto tres, a 1 y a 5 minutos ([planificador.md](planificador.md)) |
+| Heartbeat | Latido | El trabajo de prueba del planificador: a una hora fija solo dice que está vivo |

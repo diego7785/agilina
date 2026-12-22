@@ -1,4 +1,4 @@
-"""The speech capture cuts a participant's microphone with the local VAD, offline (AD-34):
+"""The speech capture cuts a participant's microphone with the local VAD, offline (AD-36):
 one utterance per stretch of speech, a 16 kHz mono WAV attributed to the track it came
 from, timed at the end of the speech and not at the instant the VAD noticed it."""
 

@@ -102,7 +102,10 @@ a otro contexto**: se hablan por los casos de uso o los eventos del otro.
 
 `shared/` no es un contexto: contiene lo transversal (configuración, base de
 datos, planificador, sondas de salud, quién llama y a qué equipo pertenece, y el
-formato de error común) con las mismas cuatro capas.
+formato de error común) con las mismas cuatro capas. El planificador
+([planificador.md](planificador.md), [AD-35](adr/0035-planificar-con-apscheduler-3-y-una-bitacora-propia.md))
+guarda lo programado en el almacén de APScheduler y cada intento en la tabla `job_run`, las dos en
+el catálogo; los casos de uso programan por el puerto `JobScheduler` y ninguno importa APScheduler.
 
 El **tenant es la organización** ([AD-29](adr/0029-un-tenant-es-una-organizacion-con-su-base-y-su-realm.md)):
 cada una tiene su base de datos, su realm de Keycloak y su login, y contiene equipos. El tenant se
@@ -132,13 +135,13 @@ api/
 ├── alembic.ini
 ├── migrations/                       Alembic, dos entornos (AD-29); la URL la da quien migra
 │   ├── tenant/versions/              El esquema de la base de cada tenant
-│   └── platform/versions/            El catálogo de tenants
+│   └── platform/versions/            El catálogo: los tenants y la bitácora del planificador (`job_run`)
 ├── src/agilina_api/
-│   ├── bootstrap/                    Raíz de composición: app.py (fábrica, lifespan, cableado), container.py (todo cableado a sus adaptadores reales), context_adapters/ (lo que conecta identity con teams), tenants.py (un grafo por tenant), migrate.py y tenant_admin.py (`make migrate`, `make tenant-add`) e invite.py (`make invite`)
+│   ├── bootstrap/                    Raíz de composición: app.py (fábrica, lifespan, cableado), container.py (todo cableado a sus adaptadores reales), context_adapters/ (lo que conecta identity con teams), tenants.py (un grafo por tenant), migrate.py y tenant_admin.py (`make migrate`, `make tenant-add`), invite.py (`make invite`), scheduling.py y scheduled_jobs.py (el planificador: sus tareas, su arranque y la función que llama cada trabajo guardado) y jobs.py (`make jobs`)
 │   ├── shared_kernel/                Bloques base del dominio: Entity, AggregateRoot, DomainEvent, DomainError
 │   ├── shared/
-│   │   ├── application/              Consultas de salud, los puertos Clock, UnitOfWork, Mailer y EmailRenderer, y los de acceso (AuthenticatedUsers y TeamAccess)
-│   │   ├── infrastructure/           settings, logging, base de datos, planificador, reloj, sonda SQL, correo SMTP y plantillas de correo (Jinja2)
+│   │   ├── application/              Consultas de salud, los puertos Clock, UnitOfWork, Mailer y EmailRenderer, los de acceso (AuthenticatedUsers y TeamAccess) y `scheduling/`: el planificador (ScheduleJob, RunScheduledJob con su política de reintentos, RecoverInterruptedRuns, ListJobRuns y sus puertos; AGI-55)
+│   │   ├── infrastructure/           settings, logging, base de datos, planificador (`scheduler/`: APScheduler y la bitácora `job_run` en SQL), reloj, sonda SQL, correo SMTP y plantillas de correo (Jinja2)
 │   │   └── presentation/http/        Router de salud, dependencias declaradas, acceso (current_user_id, current_team_member y current_team_admin) y el formato de error único (catálogo `ApiError`, manejadores, `request_id`; una tabla de errores por contexto)
 │   ├── identity/                     Contexto (HU-02): dominio (Invitation, AppUser), puertos y DTO de lectura, persistencia
 │   ├── teams/                        Contexto (HU-02 lo creó; HU-05 en adelante lo amplía): dominio (Team con sus membresías y TeamName), comandos, consultas, persistencia y API HTTP
@@ -177,16 +180,19 @@ agent/src/agilina_agent/
 ├── main.py                       Raíz de composición y punto de entrada de LiveKit
 ├── domain/facilitation.py        Máquina de estados de la daily (sin LiveKit, audio ni red)
 ├── domain/ceremony_record.py     Lo que se guarda de la daily y el resultado que entrega
+├── domain/control_authorization.py  Quién puede mandar cada control de la sala (roster y rol)
 ├── domain/transcription.py       Segmento de voz, actualización de texto y estado del servicio
-├── application/ports.py          Transcriber, SpeechCapture, SpeechSynthesizer, AgilinaApi
+├── application/ports.py          Transcriber, SpeechCapture, SpeechSynthesizer, AgilinaApi, ControlHandler, CeremonyBroadcaster
+├── application/control_dispatcher.py  Valida y despacha cada control de la sala
 ├── application/live_transcription.py  Transcripción en vivo y modo degradado (AGI-120)
 ├── presentation/room_job.py      Lo que el worker hace una vez por ceremonia
-└── infrastructure/               Adaptadores: cliente HTTP de la API, STT, VAD local, TTS, ajustes, logs
+└── infrastructure/               Adaptadores: cliente HTTP de la API, STT, VAD local, TTS, estado por el canal de datos, ajustes, logs
 ```
 
 El worker **no accede a la base de datos**: solo usa dos operaciones de la API
 (obtener el contexto y entregar el resultado), con una cuenta de servicio. Ver
-[contrato-worker-api.md](contrato-worker-api.md).
+[contrato-worker-api.md](contrato-worker-api.md). Los controles de la sala le llegan por LiveKit, no
+por la API, y no escucha en ningún puerto ([protocolo-sala.md](protocolo-sala.md)).
 
 ### `stt/`
 
@@ -213,6 +219,7 @@ shared/src/agilina_shared/
 ├── contract/      CeremonyContext, CeremonyResult, ParticipantContext, TranscriptSegment (un archivo por clase)
 ├── enums/            OperationMode, TeamRole, Language, CeremonyType, CeremonyStatus (un archivo por clase)
 ├── sprint_calendar/  daily_occurrences, sprint_day_at, SprintDay, SprintPhase (un archivo por clase o función)
+├── room_protocol/    Controles, estado de la ceremonia y modales entre la web y el agente (AGI-65)
 └── i18n.py           Plantillas de lo que Agilina dice, en español e inglés
 ```
 
@@ -225,6 +232,10 @@ Aloja también las **reglas puras** que más de un desplegable debe calcular igu
 el planificador ([AD-31](adr/0031-guardar-la-hora-de-la-daily-en-utc-con-su-zona-de-captura.md)).
 Una regla así usa solo la biblioteca estándar, no lee el reloj ni la base de datos y recibe el
 instante como parámetro.
+
+`room_protocol/` es el protocolo entre los navegadores y el agente sobre LiveKit
+([protocolo-sala.md](protocolo-sala.md)), con su propia versión (`ROOM_PROTOCOL_VERSION`): la web
+lo refleja en TypeScript y los dos lados cambian en el mismo commit.
 
 ### `web/`
 

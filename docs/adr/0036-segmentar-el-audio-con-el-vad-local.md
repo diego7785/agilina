@@ -1,4 +1,4 @@
-# AD-34: segmentar el audio de cada micrófono con el VAD local de livekit-agents
+# AD-36: segmentar el audio de cada micrófono con el VAD local de livekit-agents
 
 - **Estado:** propuesta (pasa a aceptada al integrarse este PR)
 - **Fecha:** 2026-12-22

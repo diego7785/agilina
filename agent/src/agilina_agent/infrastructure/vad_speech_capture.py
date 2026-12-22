@@ -1,4 +1,4 @@
-"""Speech capture with the local Silero VAD of livekit-agents (AD-34).
+"""Speech capture with the local Silero VAD of livekit-agents (AD-36).
 
 Each followed participant gets its own stream: their microphone track, resampled by
 LiveKit to 16 kHz mono, goes through a local VAD stream (``livekit.agents.inference.VAD``,
@@ -39,7 +39,7 @@ class VadSpeechCapture(SpeechCapture):
         frames_of: FramesOf | None = None,
     ) -> None:
         self._room = room
-        # The library defaults (AD-34): 0.25 s of silence closes a segment.
+        # The library defaults (AD-36): 0.25 s of silence closes a segment.
         self._vad = vad_model or inference.VAD()
         self._monotonic = monotonic
         self._frames_of = frames_of or _microphone_of

@@ -500,6 +500,15 @@
         "end_ceremony": "End the ceremony",
         "unavailable": "Not available yet.",
         "leave": "Leave the room"
+      },
+      "control_rejected": {
+        "not_in_roster": "You're not on this meeting's participant list.",
+        "role_not_allowed": "Your role doesn't allow this action.",
+        "not_available": "This action isn't available yet.",
+        "no_facilitation": "Agilina isn't facilitating this meeting.",
+        "agent_unavailable": "Agilina didn't respond. Please try again.",
+        "invalid_message": "Agilina didn't understand the action. Please refresh the page.",
+        "unsupported_version": "Agilina didn't understand the action. Please refresh the page."
       }
     }
   }

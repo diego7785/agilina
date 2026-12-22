@@ -2,8 +2,15 @@
 and time, all in memory."""
 
 from tests.agent.doubles.agilina_api import FakeAgilinaApi, ScriptedApi
+from tests.agent.doubles.ceremony_broadcaster import RecordingBroadcaster
+from tests.agent.doubles.control_handler import RecordingControlHandler
 from tests.agent.doubles.keycloak import FakeTokenEndpoint, FakeWorkerTokens
-from tests.agent.doubles.livekit import AudioFeed, FakeJobContext
+from tests.agent.doubles.livekit import (
+    AudioFeed,
+    FakeJobContext,
+    FakeLocalParticipant,
+    PublishedData,
+)
 from tests.agent.doubles.speech import ScriptedSynthesizer
 from tests.agent.doubles.speech_capture import FakeSpeechCapture
 from tests.agent.doubles.time import FakeClock, FakeMonotonicClock, RecordedSleep, until
@@ -14,12 +21,16 @@ __all__ = [
     "FakeAgilinaApi",
     "FakeClock",
     "FakeJobContext",
+    "FakeLocalParticipant",
     "FakeMonotonicClock",
     "FakeSpeechCapture",
     "FakeTokenEndpoint",
     "FakeTranscriber",
     "FakeWorkerTokens",
+    "PublishedData",
     "RecordedSleep",
+    "RecordingBroadcaster",
+    "RecordingControlHandler",
     "ScriptedApi",
     "ScriptedSynthesizer",
     "until",

@@ -8,15 +8,15 @@ El worker de LiveKit Agents: todo lo que ocurre durante la ceremonia. Las reglas
 La facilitación por turnos (`domain/facilitation.py`) existe como máquina de estados. La sala la crea
 con el contexto y `RoomJob.start_daily` la inicia: desde ahí se transcribe cada micrófono del roster
 (`application/live_transcription.py`) y, al terminar el trabajo, se entrega la transcripción
-(AGI-120). Hoy solo la inicia el disparador de desarrollo en local; el botón llega con AGI-71 y los
-turnos, con AGI-65 y siguientes.
+(AGI-120). Hoy solo la inicia el disparador de desarrollo en local; el botón llega con AGI-71,
+sobre los controles de AGI-65, y los turnos, con AGI-73 y siguientes.
 
 ## Límites
 
 - **Sin base de datos, sin código de la API y sin LLM.** `import-linter` impide los dos primeros;
   el tercero es AD-19.
 - El dominio no importa `livekit` ni `httpx`. Un proveedor nuevo es un adaptador del puerto
-  (`Transcriber`, `SpeechSynthesizer`), elegido en `main.py`.
+  (`Transcriber`, `SpeechSynthesizer`, `SpeechCapture`), elegido en `main.py`.
 - **Permisos mínimos en la sala:** escuchar, publicar su voz y actualizar su estado. Ampliarlos es
   una decisión, no un arreglo.
 - **Los detectores de LiveKit y la grabación siguen apagados de forma explícita** (AD-32), sin

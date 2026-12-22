@@ -9,10 +9,11 @@ with the permissions the worker declared, and this module launches a dedicated
 subprocess that joins that room as one more participant.
 
 Each job joins the room, asks the API for the ceremony context, publishes its
-state, greets the first person and waits on standby without transcribing. Once
-the daily starts (today only through the local development trigger; the room
-control arrives with AGI-71) it transcribes each roster microphone, and when
-the job ends it delivers the result with the whole transcript (AGI-120).
+state, answers the room controls (AGI-65), greets the first person and waits on
+standby without transcribing. Once the daily starts (today only through the
+local development trigger; the start control arrives with AGI-71) it
+transcribes each roster microphone, and when the job ends it delivers the
+result with the whole transcript (AGI-120).
 Before registering, the worker resends once the results kept on disk that the
 API never accepted. Turn-based facilitation arrives with the next stories; the
 logic that already exists lives in ``agilina_agent.domain.facilitation`` and is
@@ -29,6 +30,7 @@ from livekit.protocol.models import TrackSource
 
 from agilina_agent.application.ports import SpeechSynthesizer
 from agilina_agent.infrastructure.http_agilina_api import REQUEST_TIMEOUT, HttpAgilinaApi
+from agilina_agent.infrastructure.livekit_ceremony_broadcaster import LiveKitCeremonyBroadcaster
 from agilina_agent.infrastructure.logging_setup import configure_logging, get_logger
 from agilina_agent.infrastructure.pending_results import PendingResults
 from agilina_agent.infrastructure.settings import Settings, get_settings
@@ -113,6 +115,7 @@ async def entrypoint(ctx: JobContext) -> None:
         monotonic=time.monotonic,
         sleep=asyncio.sleep,
         dev_start_after=dev_start_after,
+        broadcaster_for=LiveKitCeremonyBroadcaster,
     )
 
     # One callback, in order: LiveKit runs the shutdown callbacks concurrently, so separate
@@ -133,9 +136,10 @@ async def entrypoint(ctx: JobContext) -> None:
 
 def worker_options(settings: Settings) -> WorkerOptions:
     """Registers without agent_name (automatic dispatch) and with least privilege:
-    listen, speak through the microphone source (where the voice is published) and
-    publish its state attribute; no camera, screen or data channel. WorkerPermissions
-    offers no roomAdmin, so the agent never gets it."""
+    listen, speak through the microphone source (where the voice is published), publish
+    its state attribute and use the data channel, which answering the room controls (an
+    RPC) and publishing the ceremony state need (AGI-65); no camera or screen.
+    WorkerPermissions offers no roomAdmin, so the agent never gets it."""
     return WorkerOptions(
         entrypoint_fnc=entrypoint,
         ws_url=settings.livekit_url,
@@ -145,7 +149,7 @@ def worker_options(settings: Settings) -> WorkerOptions:
             can_publish=True,
             can_publish_sources=[TrackSource.MICROPHONE],
             can_subscribe=True,
-            can_publish_data=False,
+            can_publish_data=True,
             can_update_metadata=True,
             hidden=False,
         ),

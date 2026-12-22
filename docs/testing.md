@@ -40,8 +40,8 @@ subpaquetes a la vez.
 | `domain` | Unitarias puras, con builders, sin dobles | `unit/` |
 | `application` | Casos de uso con los dobles en memoria de `doubles/` | `unit/` |
 | `presentation` | La aplicación real con un cliente HTTP y los casos de uso doblados | `unit/` |
-| `infrastructure` | Repositorios y consultas contra PostgreSQL real; Keycloak con `httpx.MockTransport` y, además, contra el real; SMTP con un `smtplib` falso. Los errores que un servidor real casi no produce (una restricción desconocida, un fallo de red) se simulan con `doubles/database.py` | `integration/` y `unit/` |
-| `bootstrap` | El grafo se construye sin conectarse, la aplicación registra sus rutas, el ciclo de vida arranca y para el planificador, y los comandos del operador (`make invite`, `make mail-test`) leen sus argumentos | `unit/`; los flujos con base de datos, en `integration/` |
+| `infrastructure` | Repositorios y consultas contra PostgreSQL real; Keycloak con `httpx.MockTransport` y, además, contra el real; SMTP con un `smtplib` falso; el planificador, con APScheduler sobre un almacén en memoria y, en `integration/`, con un reinicio real sobre el catálogo (`scheduler/test_restart.py`, que espera unos segundos de reloj real con un tope). Los errores que un servidor real casi no produce (una restricción desconocida, un fallo de red) se simulan con `doubles/database.py` | `integration/` y `unit/` |
+| `bootstrap` | El grafo se construye sin conectarse, la aplicación registra sus rutas, el ciclo de vida arranca y para el planificador, y los comandos del operador (`make invite`, `make mail-test`, `make jobs`) leen sus argumentos. El arranque del planificador sobre el catálogo real (recupera lo interrumpido y programa el latido) va en `integration/` | `unit/`; los flujos con base de datos, en `integration/` |
 
 ## Los *Data Builders*
 

@@ -29,6 +29,7 @@ dev = [
     "import-linter>=2.1",
     "httpx>=0.27",
     "pre-commit>=3.8",
+    "pyyaml>=6.0",  # reads infra/docker-compose.yml: the agent publishes no port (AGI-65)
 ]
 
 # ------------------------------------------------------------------ Ruff ----
@@ -168,6 +169,19 @@ source_modules = [
     "agilina_api.teams.domain",
 ]
 forbidden_modules = ["fastapi", "sqlalchemy", "pydantic", "httpx", "apscheduler"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "API: the use cases do not know the scheduler library"
+type = "forbidden"
+# A use case schedules through the JobScheduler port (AGI-55); APScheduler is an adapter.
+source_modules = [
+    "agilina_api.shared.application",
+    "agilina_api.ceremonies.application",
+    "agilina_api.identity.application",
+    "agilina_api.teams.application",
+]
+forbidden_modules = ["apscheduler"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

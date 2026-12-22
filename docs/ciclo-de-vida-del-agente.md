@@ -2,12 +2,14 @@
 
 Cómo llega Agilina a la sala de una ceremonia, qué hace mientras espera, cómo se entera la web de
 su estado y qué pasa cuando no llega (AGI-62), cómo habla y qué pasa cuando su voz falla
-(AGI-69), y cómo transcribe la daily una vez iniciada, qué pasa si la transcripción no responde y
-cómo entrega la transcripción al cerrar (AGI-120, §10). Lo que el worker le pide a la API está en
+(AGI-69), cómo recibe los controles de la sala y avisa el estado de la ceremonia (AGI-65, detalle
+en [protocolo-sala.md](protocolo-sala.md)), y cómo transcribe la daily una vez iniciada, qué pasa si
+la transcripción no responde y cómo entrega la transcripción al cerrar (AGI-120, §10). Lo que el
+worker le pide a la API está en
 [contrato-worker-api.md](contrato-worker-api.md); por qué Agilina no manda audio a los detectores
 de LiveKit en la nube, en
 [AD-32](adr/0032-no-enviar-audio-a-los-detectores-de-livekit-en-la-nube.md), y por qué corta el
-audio con el VAD local, en [AD-34](adr/0034-segmentar-el-audio-con-el-vad-local.md).
+audio con el VAD local, en [AD-36](adr/0036-segmentar-el-audio-con-el-vad-local.md).
 
 ```
 make agent ─► worker registrado en LiveKit (sin agent_name)
@@ -18,6 +20,8 @@ LiveKit despacha el trabajo ─► subproceso de esa ceremonia
                                  ├─ se une con AUDIO_ONLY
                                  ├─ pide el contexto a la API (una vez)
                                  ├─ publica agilina.state = standby | no_facilitation
+                                 ├─ atiende el RPC agilina.control y manda la foto
+                                 │  del estado de la ceremonia (tema agilina.ceremony)
                                  ├─ espera a la primera persona y saluda una vez
                                  ├─ queda en espera, sin transcribir
                                  │    … hasta que alguien inicia la daily (start_daily)
@@ -54,7 +58,7 @@ que quedaron en disco sin que la API los aceptara (ver
   | `can_publish` | sí, solo la fuente `MICROPHONE` | La voz de Agilina; ni cámara ni pantalla |
   | `can_subscribe` | sí | Recibir el audio de la sala (en espera no se lee; tras iniciar la daily se transcribe, §10) |
   | `can_update_metadata` | sí | Publicar su atributo `agilina.state` |
-  | `can_publish_data` | no | Agilina no manda nada por el canal de datos; recibir no necesita el permiso |
+  | `can_publish_data` | sí | Responder el RPC de los controles y publicar el estado de la ceremonia en el tema `agilina.ceremony` (AGI-65) |
   | `hidden` | no | Aparece en la sala, como participante de tipo agente |
 
   `WorkerPermissions` no ofrece `roomAdmin`, así que el agente nunca lo tiene: no silencia ni saca
@@ -110,14 +114,20 @@ En `standby` Agilina está suscrita al audio de la sala, pero **no lo lee**:
 
 Nada de lo que se dice antes de iniciar la ceremonia se transcribe, se guarda ni se registra.
 
+Desde AGI-65 Agilina atiende los controles de la sala (el RPC `agilina.control`): valida al emisor
+contra el roster y su rol, y responde con el resultado. Mientras ninguna historia implemente un
+control, un control válido se responde `not_available`; «Iniciar reunión diaria» llega con AGI-71.
+Con el contexto, al entrar manda a todos la foto del estado de la ceremonia (`waiting`) y después a
+cada persona que entra ([protocolo-sala.md](protocolo-sala.md)).
+
 ### Iniciar la daily
 
 `RoomJob.start_daily(ctx, room_identity)` es **la única entrada a la daily**. Valida al emisor con
 la máquina de facilitación (`FacilitationMachine.start`: hoy solo el Administrador del roster; un
 segundo inicio no cambia nada), crea el registro de la ceremonia (`CeremonyRecord`, con la hora de
 inicio en UTC), empieza a transcribir (§10) y dice la plantilla `greeting` en el idioma del
-equipo. `agilina.state` sigue en `standby`: un valor para «daily en curso» llega con AGI-71, en el
-agente y en la web a la vez.
+equipo. A la sala le avisa el estado de la ceremonia con la fase `in_progress`; el atributo
+`agilina.state` sigue en `standby`.
 
 Mientras no exista el botón «Iniciar reunión diaria» (AGI-71), la llama un **disparador de
 desarrollo**: con `AGILINA_DEV_START_DAILY_AFTER_SECONDS=N` en el `.env`, el agente inicia la daily
@@ -125,8 +135,8 @@ N segundos después de su saludo de espera, en nombre del primer Administrador d
 deja en el log como `Development trigger: starting the daily …` (WARNING). Solo vale con
 `AGILINA_ENVIRONMENT=local`; en otro entorno se ignora y el log lo avisa al despachar cada sala.
 Sin la variable, la daily no inicia nunca. No es una regla de producto sobre quién inicia la daily,
-que sigue por decidir. Cuando llegue AGI-71, el control del canal de datos llamará al mismo
-`start_daily` con la identidad firmada de quien pulsó, y el disparador se retira.
+que sigue por decidir. Cuando llegue AGI-71, el manejador del control `start_daily` (AGI-65)
+llamará al mismo `start_daily` con la identidad firmada de quien pulsó, y el disparador se retira.
 
 ## 5. Fallo y salida
 
@@ -157,7 +167,8 @@ que sigue por decidir. Cuando llegue AGI-71, el control del canal de datos llama
 ## 6. Contrato con la web: `agilina.state`
 
 Agilina publica su estado como **atributo de participante**, no como mensaje: es estado, no un
-evento, y quien entra tarde lo lee de la presencia. Las personas no necesitan `canPublishData`.
+evento, y quien entra tarde lo lee de la presencia. El estado **de la ceremonia** (fase y turno) no
+va aquí: va por el tema `agilina.ceremony` ([protocolo-sala.md](protocolo-sala.md)).
 
 | Clave | Valor | Lo publica | La web muestra |
 | --- | --- | --- | --- |
@@ -179,8 +190,7 @@ evento, y quien entra tarde lo lee de la presencia. Las personas no necesitan `c
   desconocido se trata como si no hubiera llegado.
 - `agilina.text` es estado, no un evento: quien entra tarde ve la última frase no dicha. Lleva una
   plantilla en el idioma del equipo (no es transcripción) y la web la muestra escapada, nunca como
-  HTML. Usa el mismo permiso que `agilina.state` (`can_update_metadata`); el canal de datos sigue
-  cerrado.
+  HTML. Usa el mismo permiso que `agilina.state` (`can_update_metadata`).
 - Las claves `lk.*` (como `lk.agent.state`, que escribe `AgentSession`) son de LiveKit: no se usan
   ni se escriben como contrato propio.
 
@@ -278,7 +288,7 @@ cada participante. El flujo vive en `LiveTranscription`
   roster nunca se capturan: su audio no llega al servicio. `VadSpeechCapture` abre la pista del
   micrófono de esa persona a 16 kHz mono y la pasa por un stream propio del VAD local de
   livekit-agents (Silero, en el proceso, sin red,
-  [AD-34](adr/0034-segmentar-el-audio-con-el-vad-local.md)). Si la persona sale, su captura se
+  [AD-36](adr/0036-segmentar-el-audio-con-el-vad-local.md)). Si la persona sale, su captura se
   cierra; si vuelve, se abre otra.
 - **Segmentos.** Cada fin de voz del VAD (0,25 s de silencio) es un segmento (`Utterance`): el WAV
   de lo dicho, la identidad de la pista y los instantes de inicio y fin de la voz. El worker le pone
@@ -305,8 +315,8 @@ cada participante. El flujo vive en `LiveTranscription`
   sigue transcribiéndose. Un error inesperado de un segmento también lo pierde solo a él.
 - **Modo degradado.** Si tras un segmento sin respuesta el servicio tampoco dice estar listo,
   Agilina deja de capturar (no se manda más audio), la máquina pasa a `DEGRADED`, el registro
-  guarda el instante, `agilina.state` pasa a `no_facilitation` (la web muestra «Sin facilitación»)
-  y Agilina dice la plantilla `degraded` en el idioma del equipo («… Continúen sin mí»); si su voz
+  guarda el instante, `agilina.state` pasa a `no_facilitation` (la web muestra «Sin facilitación»),
+  la sala recibe la fase `degraded` y Agilina dice la plantilla `degraded` en el idioma del equipo («… Continúen sin mí»); si su voz
   falla, la frase sale por escrito en `agilina.text`. La sala, las personas y el trabajo siguen
   hasta que la sala se cierra, y el resultado se entrega igual, con estado `degraded` y lo que ya
   se había transcrito antes de la caída. AGI-120 **no recupera** la transcripción en esa daily: no

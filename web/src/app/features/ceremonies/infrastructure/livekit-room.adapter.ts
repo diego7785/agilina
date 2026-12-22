@@ -10,6 +10,7 @@ import {
   type RemoteTrack,
   type Room,
   RoomEvent,
+  RpcError,
   Track,
 } from 'livekit-client';
 import { type Observable, Subject } from 'rxjs';
@@ -19,8 +20,16 @@ import { Logger } from '@core/logging/logger';
 import { LIVEKIT_MICROPHONE, LIVEKIT_ROOM_FACTORY } from './livekit-room-factory';
 import { SECURE_CONTEXT } from './secure-context';
 import { type RoomChange, type RoomPort } from '../application/room.port';
+import { ceremonyStateOf } from '../domain/ceremony-state';
 import { type MicrophoneState } from '../domain/microphone-state';
 import { type RoomAccess } from '../domain/room-access';
+import {
+  AGENT_UNAVAILABLE,
+  type ControlOutcome,
+  controlOutcomeOf,
+  controlPayloadOf,
+  type RoomControl,
+} from '../domain/room-control';
 import { RoomFailure, type RoomFailureKind } from '../domain/room-failure';
 import { type AgentState } from '../domain/room-presence';
 
@@ -28,6 +37,12 @@ import { type AgentState } from '../domain/room-presence';
 const AGENT_STATE_ATTRIBUTE = 'agilina.state';
 /** The participant attribute where the agent leaves what its voice could not say (AGI-69). */
 const AGENT_TEXT_ATTRIBUTE = 'agilina.text';
+/** The RPC method of the agent that receives the room controls (AGI-65). */
+const CONTROL_METHOD = 'agilina.control';
+/** The data channel topic where the agent publishes the ceremony state and its modals (AGI-65). */
+const CEREMONY_TOPIC = 'agilina.ceremony';
+/** How long Agilina has to answer a control; the SDK raises anything shorter to 8 s. */
+const CONTROL_TIMEOUT_MS = 8_000;
 
 /**
  * LiveKit adapter of the room port: the only place that knows `livekit-client`. Each connection
@@ -35,6 +50,10 @@ const AGENT_TEXT_ATTRIBUTE = 'agilina.text';
  * page, one per track, which go away with the track. The microphone is asked for before entering
  * (a track waiting to be published), which also lets the browser show its real addresses to
  * WebRTC. It logs what LiveKit reports, never the token.
+ *
+ * The room controls go to the agent as an RPC, and the agent's messages arrive on the ceremony
+ * topic (AGI-65): only those of a participant LiveKit marks as an agent count, as with its
+ * attributes, so a person cannot speak for Agilina.
  */
 @Injectable()
 export class LiveKitRoomAdapter implements RoomPort {
@@ -118,6 +137,30 @@ export class LiveKitRoomAdapter implements RoomPort {
     await this.room?.startAudio();
   }
 
+  async sendControl(control: RoomControl): Promise<ControlOutcome> {
+    const room = this.room;
+    const agent = [...(room?.remoteParticipants.values() ?? [])].find((p) => p.isAgent);
+    if (room === null || agent === undefined) {
+      this.logger.warn('Room control not sent', { reason: 'no_agent', control: control.type });
+      return AGENT_UNAVAILABLE;
+    }
+    try {
+      const answer = await room.localParticipant.performRpc({
+        destinationIdentity: agent.identity,
+        method: CONTROL_METHOD,
+        payload: controlPayloadOf(control),
+        responseTimeout: CONTROL_TIMEOUT_MS,
+      });
+      return controlOutcomeOf(answer);
+    } catch (error: unknown) {
+      this.logger.warn('Room control not answered', {
+        control: control.type,
+        failure: error instanceof RpcError ? error.code : nameOf(error),
+      });
+      return AGENT_UNAVAILABLE;
+    }
+  }
+
   async disconnect(): Promise<void> {
     this.dropMicrophone();
     await this.leave();
@@ -196,6 +239,26 @@ export class LiveKitRoomAdapter implements RoomPort {
       .on(RoomEvent.AudioPlaybackStatusChanged, () => {
         this.emitFor(room, { kind: 'audio_blocked', blocked: !room.canPlaybackAudio });
       })
+      .on(
+        RoomEvent.DataReceived,
+        (payload: Uint8Array, participant?: RemoteParticipant, kind?: unknown, topic?: string) => {
+          if (topic !== CEREMONY_TOPIC) {
+            return;
+          }
+          if (participant?.isAgent !== true) {
+            this.logger.warn('Ceremony message ignored', {
+              reason: 'not_an_agent',
+              identity: participant?.identity ?? 'server',
+            });
+            return;
+          }
+          // A modal or anything else the page does not understand yet is left aside.
+          const state = ceremonyStateOf(new TextDecoder().decode(payload));
+          if (state !== null) {
+            this.emitFor(room, { kind: 'ceremony', state });
+          }
+        },
+      )
       .on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
         this.emitFor(room, {
           kind: 'speaking',

@@ -10,31 +10,41 @@ says so in the room and the machine is never created (CA5).
 
 On standby Agilina is subscribed to the audio but captures and transcribes nothing:
 nothing said before the daily starts is transcribed, stored or logged. ``start_daily`` is
-the only way into the daily (AGI-120). Today the development trigger calls it; the
-«Iniciar reunión diaria» control of the data channel will call the same method (AGI-71).
+the only way into the daily (AGI-120). Today the development trigger calls it; the handler
+of the ``start_daily`` room control will call the same method (AGI-71).
 From then on each roster participant's microphone is transcribed (``LiveTranscription``)
 and kept in a ``CeremonyRecord``. If the transcription service stops answering, Agilina
-says so, publishes ``no_facilitation`` and the daily goes on without her. When the job
+says so, publishes ``no_facilitation`` and the degraded phase, and the daily goes on
+without her. When the job
 ends, ``finish`` delivers the result once, with the whole transcript.
 
 What Agilina could not say out loud is published in the ``agilina.text`` attribute so the
 room shows it as text, and the ceremony goes on (AGI-69). It is cleared once the voice
 is heard again, so the room never shows an old sentence.
+
+The room controls arrive as the ``agilina.control`` RPC (AGI-65). The sender is the
+``caller_identity`` LiveKit puts from the signed token, the only identity the agent reads;
+the ``ControlDispatcher`` checks it against the roster and answers with the outcome. With the
+context, the agent sends the state of the ceremony to everyone once it is in and to each
+person who joins after, on the ``agilina.ceremony`` topic.
 """
 
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 
 from livekit import rtc
 from livekit.agents import AutoSubscribe, JobContext
 
+from agilina_agent.application.control_dispatcher import ControlDispatcher
 from agilina_agent.application.errors import ContextUnavailableError, SpeechUnavailableError
 from agilina_agent.application.live_transcription import LiveTranscription
 from agilina_agent.application.ports import (
     AgilinaApi,
+    CeremonyBroadcaster,
+    ControlHandler,
     SpeechCapture,
     SpeechSynthesizer,
     Transcriber,
@@ -45,6 +55,7 @@ from agilina_shared.contract import CeremonyContext
 from agilina_shared.enums import Language, TeamRole
 from agilina_shared.i18n import render_text
 from agilina_shared.room_name import parse_room_name
+from agilina_shared.room_protocol import CONTROL_METHOD, ControlType
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +83,8 @@ class RoomJob:
         transcriber: Transcriber,
         default_language: Language,
         *,
+        broadcaster_for: Callable[[rtc.Room], CeremonyBroadcaster],
+        handlers: Mapping[ControlType, ControlHandler] | None = None,
         capture: SpeechCapture,
         now: Callable[[], datetime] = _utc_now,
         monotonic: Callable[[], float] = time.monotonic,
@@ -96,6 +109,13 @@ class RoomJob:
         self.live: LiveTranscription | None = None
         self._showing_text = False
         self._finished = False
+        self._broadcaster_for = broadcaster_for
+        # Empty until the stories of each control register theirs (AGI-71, AGI-73, AGI-78).
+        self._handlers: Mapping[ControlType, ControlHandler] = handlers or {}
+        self._dispatcher: ControlDispatcher | None = None
+        self._broadcaster: CeremonyBroadcaster | None = None
+        # Sends scheduled from LiveKit's synchronous callbacks, kept so none is collected.
+        self._sending: set[asyncio.Task[None]] = set()
 
     async def run(self, ctx: JobContext) -> None:
         await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
@@ -106,8 +126,16 @@ class RoomJob:
         await ctx.room.local_participant.set_attributes({STATE_ATTRIBUTE: state})
         if context is not None:
             self.machine = FacilitationMachine(context)
+
+        # Also without the context: the controls are then answered with no_facilitation.
+        self._dispatcher = ControlDispatcher(context, self._handlers)
+        ctx.room.local_participant.register_rpc_method(CONTROL_METHOD, self._on_control)
+        if self.machine is not None:
+            self._broadcaster = self._broadcaster_for(ctx.room)
             ctx.room.on("participant_connected", self._on_participant_connected)
             ctx.room.on("participant_disconnected", self._on_participant_disconnected)
+            # Those already in the room got here first: they get the state now.
+            await self._broadcaster.publish_state(self.machine.snapshot())
 
         # Awaited once, not on every participant_connected: one greeting per room.
         await ctx.wait_for_participant()
@@ -158,6 +186,7 @@ class RoomJob:
         logger.info("The daily of room %s started", ctx.room.name)
         for identity in list(ctx.room.remote_participants):
             self._follow(identity)
+        await self._broadcast_state()
         await self.say(ctx, greeting, context.language)
 
     async def finish(self) -> None:
@@ -217,9 +246,15 @@ class RoomJob:
         text = self.machine.degrade(detail)
         self.record.degraded(self._now(), detail)
         await ctx.room.local_participant.set_attributes({STATE_ATTRIBUTE: NO_FACILITATION})
+        await self._broadcast_state()
         await self.say(ctx, text, self.machine.context.language)
 
     def _on_participant_connected(self, participant: rtc.RemoteParticipant) -> None:
+        """Whoever joins late gets the state of the ceremony, only them, and is transcribed
+        if the daily already started."""
+        task = asyncio.create_task(self._send_state_to(participant.identity))
+        self._sending.add(task)
+        task.add_done_callback(self._sending.discard)
         self._follow(participant.identity)
 
     def _on_participant_disconnected(self, participant: rtc.RemoteParticipant) -> None:
@@ -233,6 +268,21 @@ class RoomJob:
             return
         if self.record.joined(room_identity):
             self.live.follow(room_identity)
+
+    async def _on_control(self, data: rtc.RpcInvocationData) -> str:
+        """The ``agilina.control`` RPC. Only registered once the dispatcher exists."""
+        assert self._dispatcher is not None
+        outcome = await self._dispatcher.dispatch(data.caller_identity, data.payload)
+        return outcome.to_json()
+
+    async def _send_state_to(self, identity: str) -> None:
+        assert self.machine is not None and self._broadcaster is not None
+        await self._broadcaster.publish_state(self.machine.snapshot(), to=identity)
+
+    async def _broadcast_state(self) -> None:
+        """Everyone in the room gets the new state of the ceremony."""
+        if self.machine is not None and self._broadcaster is not None:
+            await self._broadcaster.publish_state(self.machine.snapshot())
 
     async def _context_of(self, room_name: str) -> CeremonyContext | None:
         ceremony = parse_room_name(room_name)

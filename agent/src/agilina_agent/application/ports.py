@@ -15,8 +15,9 @@ from agilina_agent.domain.transcription import (
     TranscriptUpdate,
     Utterance,
 )
-from agilina_shared.contract import CeremonyContext, CeremonyResult
+from agilina_shared.contract import CeremonyContext, CeremonyResult, ParticipantContext
 from agilina_shared.enums import Language
+from agilina_shared.room_protocol import CeremonyState, Control, Modal
 
 
 @runtime_checkable
@@ -81,4 +82,28 @@ class AgilinaApi(Protocol):
 
     async def deliver_result(self, tenant: str, result: CeremonyResult) -> None:
         """Keeps the result on disk and retries until the API accepts it."""
+        ...
+
+
+@runtime_checkable
+class ControlHandler(Protocol):
+    """What one room control does, once its sender and role were checked (AGI-65)."""
+
+    async def handle(self, sender: ParticipantContext, control: Control) -> None:
+        """Carries it out; raises ``ControlRejectedError`` if the state of the ceremony does
+        not allow it (it is not your turn, the ceremony already started…)."""
+        ...
+
+
+@runtime_checkable
+class CeremonyBroadcaster(Protocol):
+    """Tells the room what is going on in the ceremony, over the connection the agent
+    already has with LiveKit: the worker listens on no port (AGI-65, CA6)."""
+
+    async def publish_state(self, state: CeremonyState, to: str | None = None) -> None:
+        """To everyone, or only to the participant who joins as ``to``."""
+        ...
+
+    async def open_modal(self, modal: Modal, to: str) -> None:
+        """Only to the participant who joins as ``to``."""
         ...

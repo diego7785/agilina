@@ -2,17 +2,21 @@ import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
 
+import { Notifier } from '@core/notifications/notifier';
+
 import { DailyParticipantsPort } from './daily-participants.port';
 import { RoomAccessPort } from './room-access.port';
 import { type RoomChange, RoomPort } from './room.port';
 import { AGILINA_ARRIVAL_BUDGET_MS, agilinaStatusOf } from '../domain/agilina-status';
 import { agilinaTextOf } from '../domain/agilina-text';
+import { type CeremonyState } from '../domain/ceremony-state';
 import { type ConnectionStatus } from '../domain/connection-status';
 import { type DailyParticipant } from '../domain/daily-participant';
 import { type MicrophoneState } from '../domain/microphone-state';
 import { participantRows } from '../domain/participant-rows';
 import { RECONNECT_BUDGET_MS } from '../domain/reconnect-budget';
 import { type RoomAccess } from '../domain/room-access';
+import { type ControlOutcome, type RoomControl } from '../domain/room-control';
 import { type RoomFailureKind, roomFailureKindOf } from '../domain/room-failure';
 import { type RoomPresence } from '../domain/room-presence';
 
@@ -35,12 +39,16 @@ import { type RoomPresence } from '../domain/room-presence';
  * It also follows who is speaking, as LiveKit tells it, and whether Agilina (the agent in the
  * room) is there and speaking. Her status is the state she published; if she has not told one
  * `AGILINA_ARRIVAL_BUDGET_MS` after the participant got in, she is unavailable until she does.
+ * The state of the ceremony is the last snapshot Agilina sent (AGI-65), applied as it arrives,
+ * and forgotten when the connection is lost or attempted again: she sends it again on entering.
+ * A control she rejects, or that nobody answers, is told with a toast.
  */
 @Injectable()
 export class RoomFacade {
   private readonly accessPort = inject(RoomAccessPort);
   private readonly participantsPort = inject(DailyParticipantsPort);
   private readonly room = inject(RoomPort);
+  private readonly notifier = inject(Notifier);
   private teamId: string | null = null;
   /** Increases with every attempt to join, so that a late answer of an old one is ignored. */
   private attempt = 0;
@@ -59,6 +67,7 @@ export class RoomFacade {
   private readonly present = signal<readonly RoomPresence[]>([]);
   private readonly speaking = signal<readonly string[]>([]);
   private readonly arrivalExpired = signal(false);
+  private readonly ceremonyState = signal<CeremonyState | null>(null);
 
   readonly status = this.currentStatus.asReadonly();
   readonly microphone = this.currentMicrophone.asReadonly();
@@ -75,6 +84,19 @@ export class RoomFacade {
   readonly agilinaStatus = computed(() => agilinaStatusOf(this.present(), this.arrivalExpired()));
   /** What Agilina could not say out loud: the room shows it in writing. */
   readonly agilinaText = computed(() => agilinaTextOf(this.present()));
+  /** The state of the ceremony Agilina told, or `null` until she does. */
+  readonly ceremony = this.ceremonyState.asReadonly();
+  /**
+   * The name of whoever has the turn: `null` when nobody has it, empty when the room does not
+   * know their name.
+   */
+  readonly currentTurn = computed(() => {
+    const turn = this.ceremonyState()?.turn ?? null;
+    if (turn === null) {
+      return null;
+    }
+    return this.participants().find((row) => row.identity === turn)?.name ?? '';
+  });
   readonly agilinaSpeaking = computed(() =>
     this.present().some(
       (presence) => presence.agent && this.speaking().includes(presence.identity),
@@ -132,6 +154,18 @@ export class RoomFacade {
     }
   }
 
+  /**
+   * Asks Agilina to carry out a control (AGI-65). If she rejects it, or nobody answers, a toast
+   * says why; the outcome is handed back to whoever asked.
+   */
+  async sendControl(control: RoomControl): Promise<ControlOutcome> {
+    const outcome = await this.room.sendControl(control);
+    if (outcome.outcome === 'rejected' && !this.destroyed) {
+      this.notifier.error(`ceremonies.room.control_rejected.${outcome.reason}`);
+    }
+    return outcome;
+  }
+
   /** Plays the others' audio again after the browser blocked it. */
   async resumeAudio(): Promise<void> {
     await this.room.resumeAudio();
@@ -154,6 +188,7 @@ export class RoomFacade {
     this.currentAudioBlocked.set(false);
     this.present.set([]);
     this.speaking.set([]);
+    this.ceremonyState.set(null);
     try {
       await this.room.disconnect();
       const asked = await this.room.requestMicrophone();
@@ -234,6 +269,7 @@ export class RoomFacade {
     this.currentFailure.set('connection_lost');
     this.present.set([]);
     this.speaking.set([]);
+    this.ceremonyState.set(null);
   }
 
   private stopReconnectTimer(): void {
@@ -283,6 +319,9 @@ export class RoomFacade {
         return;
       case 'speaking':
         this.speaking.set(change.identities);
+        return;
+      case 'ceremony':
+        this.ceremonyState.set(change.state);
         return;
     }
   }
