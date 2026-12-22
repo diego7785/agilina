@@ -176,9 +176,12 @@ La app arranca con `agilina_api.bootstrap.app:app` (`make api`).
 agent/src/agilina_agent/
 ├── main.py                       Raíz de composición y punto de entrada de LiveKit
 ├── domain/facilitation.py        Máquina de estados de la daily (sin LiveKit, audio ni red)
-├── application/ports.py          Transcriber, SpeechSynthesizer, AgilinaApi
+├── domain/ceremony_record.py     Lo que se guarda de la daily y el resultado que entrega
+├── domain/transcription.py       Segmento de voz, actualización de texto y estado del servicio
+├── application/ports.py          Transcriber, SpeechCapture, SpeechSynthesizer, AgilinaApi
+├── application/live_transcription.py  Transcripción en vivo y modo degradado (AGI-120)
 ├── presentation/room_job.py      Lo que el worker hace una vez por ceremonia
-└── infrastructure/               Adaptadores: cliente HTTP de la API, STT, TTS, ajustes, logs
+└── infrastructure/               Adaptadores: cliente HTTP de la API, STT, VAD local, TTS, ajustes, logs
 ```
 
 El worker **no accede a la base de datos**: solo usa dos operaciones de la API

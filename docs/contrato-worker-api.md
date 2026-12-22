@@ -34,6 +34,30 @@ Cada `CeremonyEvent` tiene su tipo (`CeremonyEventType`: `ceremony_started`,
 `turn_started`, `turn_ended`, `degraded`, `ceremony_closed`), su instante en
 UTC (`at`) y, si es de un participante, su `user_id`.
 
+- **Base de tiempo de los segmentos.** `start_ms` y `end_ms` son milisegundos
+  desde que inició la daily (`started_at` del resultado), en **una sola línea
+  de tiempo para todos los participantes**: dos segmentos de personas
+  distintas se comparan por ellos. Lo dicho antes del inicio queda en 0.
+- **Orden.** Los segmentos van ordenados por `start_ms` (después `end_ms` y
+  `room_identity`), no por el orden en que llegó su texto: el orden de la
+  lista es la posición que guarda la API. Solo van finales con texto y solo de
+  participantes del roster.
+- **Cuándo se entrega.** Una sola vez, cuando termina el trabajo de la sala
+  (la sala se cierra al vaciarse) y solo si la daily se inició: una sala que
+  quedó en espera no entrega nada
+  ([ciclo de vida del agente](ciclo-de-vida-del-agente.md#5-fallo-y-salida)).
+- **Presentes y ausentes (provisional).** Hoy `present_participants` son los
+  del roster que estuvieron en la sala en algún momento después del inicio, en
+  orden de turno, y `absent_participants`, el resto del roster. Es el criterio
+  mínimo con el que AGI-120 llena los campos, no una regla de producto: qué
+  cuenta como asistencia (quien salió antes de iniciar, quien estuvo un
+  segundo) está **por decidir** en su propia historia.
+- **Degradado.** `status` `degraded` va siempre con `degraded=true`, un
+  `degradation_detail` (una frase fija, nunca la respuesta del servicio de
+  transcripción) y un evento `degraded` entre `ceremony_started` y
+  `ceremony_closed`. Sin degradación, `status` es `completed` y los eventos
+  son `ceremony_started` y `ceremony_closed`.
+
 | Estado | Código | Cuándo |
 | --- | --- | --- |
 | 202 | — | Resultado recibido, también cuando llega de nuevo el mismo |
@@ -86,7 +110,8 @@ de cada ruta está en [api.md](api.md).
   nunca se registra en los logs.
 - **Campos desconocidos.** Los modelos los rechazan. Una incompatibilidad entre
   versiones falla de inmediato en vez de perder datos en silencio.
-- **Tiempos.** Todo en UTC.
+- **Tiempos.** Todo instante va en UTC; los de los segmentos son
+  milisegundos desde `started_at` (arriba).
 - **Sin base de datos.** El worker no toca Postgres ni tiene credenciales de
   base de datos: la API es la única fuente de verdad del dominio.
 
@@ -101,4 +126,5 @@ Los controles de la ceremonia —iniciar la daily, terminar turno, cerrar— via
 por el canal de datos de LiveKit directo al worker, que valida el permiso
 contra el roster con la identidad que aporta el token firmado. No pasan por la
 API y por eso no están en este contrato. Su implementación queda pendiente de
-AGI-65.
+AGI-65 y AGI-71; mientras tanto, la daily se inicia en local con un disparador
+de desarrollo ([ciclo de vida del agente](ciclo-de-vida-del-agente.md#iniciar-la-daily)).

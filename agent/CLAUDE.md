@@ -6,7 +6,10 @@ El worker de LiveKit Agents: todo lo que ocurre durante la ceremonia. Las reglas
 [contrato-worker-api.md](../docs/contrato-worker-api.md). Las pruebas viven en `tests/agent/`.
 
 La facilitación por turnos (`domain/facilitation.py`) existe como máquina de estados. La sala la crea
-con el contexto, pero todavía no la pone en marcha: eso llega con AGI-65 y siguientes.
+con el contexto y `RoomJob.start_daily` la inicia: desde ahí se transcribe cada micrófono del roster
+(`application/live_transcription.py`) y, al terminar el trabajo, se entrega la transcripción
+(AGI-120). Hoy solo la inicia el disparador de desarrollo en local; el botón llega con AGI-71 y los
+turnos, con AGI-65 y siguientes.
 
 ## Límites
 
