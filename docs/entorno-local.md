@@ -14,7 +14,7 @@ ya trae). No se instala Python, uv, Node ni nada más.
 | Mailpit (correo de pruebas) | `mailpit` | Bandeja en `localhost:8025`, SMTP en `:1025` | `make up` |
 | API | `api` | `localhost:8000`, documentación en `/docs` | `make up` |
 | Aplicación web | `web` | `localhost:4200` | `make up` |
-| Servicio de transcripción | `stt` | `localhost:8001` | `make stt` |
+| Transcripción (speaches en CPU) | `stt` | `localhost:8001`, documentación en `/docs` | `make stt` |
 | Worker del agente | `agent` | Sin puerto: se conecta hacia afuera | `make agent` |
 
 El código fuente se monta dentro de los contenedores de desarrollo: al guardar un
@@ -666,15 +666,25 @@ En desarrollo el contenedor `agent` hereda el `.env` completo como todos los ser
 pero el worker no lee ninguna variable de base de datos ni tiene código que la use: lo comprueba
 el contrato de import-linter «Agent: never touches the database or the API code» (`make arch`).
 
-## Trabajar sin GPU
+## Transcribir sin GPU
 
-El servicio de transcripción arranca en modo simulado
-(`AGILINA_STT_SIMULATED=true`): responde con texto de prueba sin descargar el
-modelo. Es lo que permite ejercitar la ceremonia completa en un portátil y lo
-que mantiene el pipeline por debajo de los diez minutos.
+`make stt` levanta speaches en CPU con el modelo `Systran/faster-whisper-small`
+(`AGILINA_STT_MODEL` en `.env`) y espera a que el contenedor `stt-warmup` lo descargue, lo
+cargue y transcriba un audio corto; `make agent` hace lo mismo antes de arrancar el worker. La
+primera vez descarga ~460 MB al volumen `stt-models`; después arranca en segundos.
 
-La imagen con CUDA para transcribir de verdad llega con el despliegue en la nube
-(HU-38); hoy el modo con GPU solo existe en el spike de voz (HU-01).
+Transcribe de verdad, con el mismo contrato que en la GPU, pero tarda 2 a 3,5 s por
+segmento: sirve para ejercitar la ceremonia, no para medir latencia. En un Mac con Apple
+silicon la imagen es arm64 y corre en CPU, porque Docker no ve la GPU del Mac.
+
+Si tu `.env` es anterior a speaches, cambia `AGILINA_STT_MODEL=small` por
+`AGILINA_STT_MODEL=Systran/faster-whisper-small` (speaches pide el id completo del modelo) y
+borra `AGILINA_STT_SIMULATED`, `AGILINA_STT_DEVICE` y `AGILINA_STT_COMPUTE_TYPE`; `make stt` y
+`make agent` se detienen con un aviso mientras el modelo no tenga ese formato. Ya no hay modo simulado
+([AD-33](adr/0033-servir-la-transcripcion-con-speaches-en-una-gpu-bajo-demanda.md)).
+
+La GPU en AWS se enciende solo para la ceremonia y se opera con `make gpu c=…`; el
+procedimiento está en [stt/README.md](../stt/README.md).
 
 ## Comandos frecuentes
 
