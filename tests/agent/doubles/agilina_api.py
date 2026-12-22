@@ -10,12 +10,19 @@ from agilina_shared.contract import CeremonyContext, CeremonyResult
 
 
 class FakeAgilinaApi:
-    """The port, in memory: hands over ``context`` or, without one, fails as the adapter does."""
+    """The port, in memory: hands over ``context`` or, without one, fails as the adapter does.
+    With ``delivery_failure`` the delivery records the result and then raises it."""
 
-    def __init__(self, context: CeremonyContext | None = None) -> None:
+    def __init__(
+        self,
+        context: CeremonyContext | None = None,
+        *,
+        delivery_failure: Exception | None = None,
+    ) -> None:
         self.context = context
         self.asked: list[tuple[str, UUID]] = []
         self.delivered: list[tuple[str, CeremonyResult]] = []
+        self._delivery_failure = delivery_failure
 
     async def get_context(self, tenant: str, ceremony_id: UUID) -> CeremonyContext:
         self.asked.append((tenant, ceremony_id))
@@ -25,6 +32,8 @@ class FakeAgilinaApi:
 
     async def deliver_result(self, tenant: str, result: CeremonyResult) -> None:
         self.delivered.append((tenant, result))
+        if self._delivery_failure is not None:
+            raise self._delivery_failure
 
 
 Reply = httpx.Response | Exception

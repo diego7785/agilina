@@ -84,3 +84,44 @@ def test_without_configuration_the_worker_asks_speaches_for_the_local_model_with
     assert settings.stt_url == "http://localhost:8001"
     assert settings.stt_model == "Systran/faster-whisper-small"
     assert settings.stt_vocabulary == ""
+
+
+def test_without_configuration_there_is_no_development_trigger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("AGILINA_DEV_START_DAILY_AFTER_SECONDS", raising=False)
+    monkeypatch.setenv("AGILINA_ENVIRONMENT", "local")
+
+    assert _settings().dev_start_daily_after() is None
+
+
+@pytest.mark.parametrize("value", ["", None])
+def test_an_empty_development_trigger_is_no_trigger(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    monkeypatch.setenv("AGILINA_ENVIRONMENT", "local")
+    if value is None:
+        monkeypatch.delenv("AGILINA_DEV_START_DAILY_AFTER_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("AGILINA_DEV_START_DAILY_AFTER_SECONDS", value)
+
+    assert _settings().dev_start_daily_after_seconds is None
+
+
+def test_the_development_trigger_is_honoured_locally(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGILINA_ENVIRONMENT", "local")
+    monkeypatch.setenv("AGILINA_DEV_START_DAILY_AFTER_SECONDS", "7.5")
+
+    assert _settings().dev_start_daily_after() == 7.5
+
+
+def test_the_development_trigger_is_ignored_outside_local(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGILINA_ENVIRONMENT", "cloud")
+    monkeypatch.setenv("AGILINA_DEV_START_DAILY_AFTER_SECONDS", "7.5")
+
+    settings = _settings()
+
+    assert settings.dev_start_daily_after_seconds == 7.5
+    assert settings.dev_start_daily_after() is None

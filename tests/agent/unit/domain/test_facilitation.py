@@ -12,6 +12,7 @@ from agilina_agent.domain.facilitation import (
 )
 from agilina_shared.contract import CeremonyContext, ParticipantContext
 from agilina_shared.enums import Language, OperationMode, TeamRole
+from agilina_shared.i18n import render_text
 
 ADMIN = "sm-1"
 MEMBER_A = "dev-1"
@@ -140,8 +141,23 @@ def test_without_transcription_the_ceremony_goes_on_in_degraded_mode():
     announcement = machine.degrade("The transcription service is not responding")
 
     assert machine.state is FacilitationState.DEGRADED
-    assert announcement
+    assert announcement == render_text("degraded", Language.ES)
     assert machine.degradation_reason
+
+
+@pytest.mark.parametrize(
+    ("language", "promise"), [(Language.ES, "cuando vuelva"), (Language.EN, "when I'm back")]
+)
+def test_the_degraded_announcement_does_not_promise_to_come_back(
+    language: Language, promise: str
+) -> None:
+    machine = FacilitationMachine(context=_context(language))
+    machine.start(ADMIN)
+
+    announcement = machine.degrade("The transcription service is not responding")
+
+    assert announcement == render_text("degraded", language)
+    assert promise not in announcement
 
 
 def test_the_ceremony_is_conducted_the_same_way_in_english():

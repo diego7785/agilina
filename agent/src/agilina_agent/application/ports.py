@@ -10,7 +10,11 @@ from collections.abc import AsyncIterator
 from typing import Protocol, runtime_checkable
 from uuid import UUID
 
-from agilina_agent.domain.transcription import TranscriptionServiceState, TranscriptUpdate
+from agilina_agent.domain.transcription import (
+    TranscriptionServiceState,
+    TranscriptUpdate,
+    Utterance,
+)
 from agilina_shared.contract import CeremonyContext, CeremonyResult
 from agilina_shared.enums import Language
 
@@ -39,6 +43,22 @@ class Transcriber(Protocol):
 
     async def is_available(self) -> bool:
         """Ready to transcribe. If it answers no, the ceremony goes on in degraded mode."""
+        ...
+
+
+@runtime_checkable
+class SpeechCapture(Protocol):
+    """Cuts the speech of one participant's microphone into segments, with a local VAD.
+
+    Nothing is opened until ``utterances`` is called: on standby nobody calls it.
+    """
+
+    def utterances(self, room_identity: str) -> AsyncIterator[Utterance]:
+        """The segments that participant says, as the VAD closes them.
+
+        It ends when the participant leaves (or is not in the room), and it is stopped by
+        cancelling the task that consumes it, which closes what it opened.
+        """
         ...
 
 

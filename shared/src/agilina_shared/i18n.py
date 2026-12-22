@@ -39,9 +39,9 @@ TEMPLATES: dict[str, dict[Language, str]] = {
     },
     "degraded": {
         Language.ES: "No puedo escuchar en este momento: el servicio de transcripción no "
-        "responde. Continúen sin mí y yo aviso cuando vuelva.",
+        "responde. Continúen sin mí.",
         Language.EN: "I can't listen right now: the transcription service isn't responding. "
-        "Please carry on without me and I'll let you know when I'm back.",
+        "Please carry on without me.",
     },
     "context_unavailable": {
         Language.ES: "No pude obtener los datos de esta reunión, así que no voy a facilitarla. "

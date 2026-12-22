@@ -8,16 +8,20 @@ created, LiveKit offers the job over that connection, issues the agent's token
 with the permissions the worker declared, and this module launches a dedicated
 subprocess that joins that room as one more participant.
 
-What is here is the skeleton that shows the life cycle: join the room, ask the
-API for the ceremony context, publish its state, greet the first person and
-wait on standby without transcribing. Before registering, the
-worker resends once the results kept on disk that the API never accepted. Full
-facilitation arrives with the Release 1 and 2 stories; the logic that already
-exists lives in ``agilina_agent.domain.facilitation`` and is tested without a
-room or audio.
+Each job joins the room, asks the API for the ceremony context, publishes its
+state, greets the first person and waits on standby without transcribing. Once
+the daily starts (today only through the local development trigger; the room
+control arrives with AGI-71) it transcribes each roster microphone, and when
+the job ends it delivers the result with the whole transcript (AGI-120).
+Before registering, the worker resends once the results kept on disk that the
+API never accepted. Turn-based facilitation arrives with the next stories; the
+logic that already exists lives in ``agilina_agent.domain.facilitation`` and is
+tested without a room or audio.
 """
 
 import asyncio
+import time
+from datetime import UTC, datetime
 
 import httpx
 from livekit.agents import JobContext, WorkerOptions, WorkerPermissions, cli
@@ -33,6 +37,7 @@ from agilina_agent.infrastructure.speech_synthesizers import (
     ElevenLabsSynthesizer,
     RecordingSynthesizer,
 )
+from agilina_agent.infrastructure.vad_speech_capture import VadSpeechCapture
 from agilina_agent.infrastructure.worker_tokens import KeycloakWorkerTokens
 from agilina_agent.presentation.room_job import RoomJob
 from agilina_shared.enums import Language
@@ -93,14 +98,36 @@ async def entrypoint(ctx: JobContext) -> None:
     transcriber = SpeachesTranscriber(
         settings.stt_url, model=settings.stt_model, vocabulary=settings.stt_vocabulary
     )
-    ctx.add_shutdown_callback(api.close)
-    ctx.add_shutdown_callback(transcriber.close)
+    dev_start_after = settings.dev_start_daily_after()
+    if settings.dev_start_daily_after_seconds is not None and dev_start_after is None:
+        logger.warning(
+            "AGILINA_DEV_START_DAILY_AFTER_SECONDS is ignored outside the local environment"
+        )
     job = RoomJob(
         api=api,
         synthesizer=speech_synthesizer(settings, ctx),
         transcriber=transcriber,
         default_language=settings.default_language,
+        capture=VadSpeechCapture(ctx.room),
+        now=lambda: datetime.now(UTC),
+        monotonic=time.monotonic,
+        sleep=asyncio.sleep,
+        dev_start_after=dev_start_after,
     )
+
+    # One callback, in order: LiveKit runs the shutdown callbacks concurrently, so separate
+    # ones could close the HTTP client before the result is delivered. Registered before
+    # joining, so a failed join still closes what was opened.
+    async def finish_then_close() -> None:
+        try:
+            await job.finish()
+        finally:
+            try:
+                await transcriber.close()
+            finally:
+                await api.close()
+
+    ctx.add_shutdown_callback(finish_then_close)
     await job.run(ctx)
 
 

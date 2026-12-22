@@ -1,12 +1,16 @@
 """The part of a LiveKit job the room job touches: connecting, the room name, the
-agent's own attributes, waiting for the first person and the shutdown callbacks; and the
-voice session the real synthesizer speaks through."""
+agent's own attributes, the people in the room and their arrivals and departures, waiting
+for the first person and the shutdown callbacks; the voice session the real synthesizer
+speaks through; and a participant's microphone, fed from a WAV."""
 
 import asyncio
-from collections.abc import Callable, Coroutine
+import wave
+from collections.abc import AsyncIterator, Callable, Coroutine
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
+from livekit import rtc
 from livekit.agents import (
     AgentStateChangedEvent,
     AutoSubscribe,
@@ -25,10 +29,39 @@ class FakeLocalParticipant:
         self.attributes.update(attributes)
 
 
+@dataclass(frozen=True)
+class FakeRemoteParticipant:
+    identity: str
+
+
 @dataclass
 class FakeRoom:
+    """``remote_participants`` maps each identity in the room to its participant, as
+    ``rtc.Room`` does; ``person_connects`` and ``person_leaves`` emit the room events."""
+
     name: str
     local_participant: FakeLocalParticipant = field(default_factory=FakeLocalParticipant)
+    remote_participants: dict[str, FakeRemoteParticipant] = field(default_factory=dict)
+    handlers: dict[str, list[Callable[[Any], None]]] = field(default_factory=dict)
+
+    def on(self, event: str, handler: Callable[[Any], None]) -> Callable[[Any], None]:
+        self.handlers.setdefault(event, []).append(handler)
+        return handler
+
+    def already_in(self, *identities: str) -> None:
+        for identity in identities:
+            self.remote_participants[identity] = FakeRemoteParticipant(identity)
+
+    def person_connects(self, identity: str) -> None:
+        participant = FakeRemoteParticipant(identity)
+        self.remote_participants[identity] = participant
+        for handler in list(self.handlers.get("participant_connected", [])):
+            handler(participant)
+
+    def person_leaves(self, identity: str) -> None:
+        participant = self.remote_participants.pop(identity)
+        for handler in list(self.handlers.get("participant_disconnected", [])):
+            handler(participant)
 
 
 class FakeJobContext:
@@ -153,3 +186,59 @@ class FakeAgentSession:
 
     async def aclose(self) -> None:
         self.closed = True
+
+
+class AudioFeed:
+    """Stands in for a participant's microphone: the frames of a WAV in 10 ms chunks, then
+    silence, then the end of the track, or, ``staying_open``, a track that never ends, or,
+    ``then_breaks``, a track that fails with that error. ``closed`` says whether whoever
+    read it let it go."""
+
+    def __init__(
+        self,
+        pcm: bytes,
+        sample_rate: int,
+        *,
+        staying_open: bool = False,
+        failure: Exception | None = None,
+    ) -> None:
+        self._pcm = pcm
+        self._sample_rate = sample_rate
+        self._staying_open = staying_open
+        self._failure = failure
+        self.read_from: list[str] = []
+        self.closed = False
+
+    @classmethod
+    def from_wav(cls, path: Path, *, staying_open: bool = False) -> "AudioFeed":
+        with wave.open(str(path)) as wav:
+            assert (wav.getnchannels(), wav.getsampwidth()) == (1, 2)
+            return cls(
+                wav.readframes(wav.getnframes()), wav.getframerate(), staying_open=staying_open
+            )
+
+    def then_silence(self, seconds: float) -> "AudioFeed":
+        silence = b"\x00\x00" * int(seconds * self._sample_rate)
+        return AudioFeed(
+            self._pcm + silence,
+            self._sample_rate,
+            staying_open=self._staying_open,
+            failure=self._failure,
+        )
+
+    def then_breaks(self, error: Exception) -> "AudioFeed":
+        return AudioFeed(self._pcm, self._sample_rate, failure=error)
+
+    async def frames(self, participant: Any) -> AsyncIterator[rtc.AudioFrame]:
+        self.read_from.append(participant.identity)
+        chunk = self._sample_rate // 100 * 2
+        try:
+            for start in range(0, len(self._pcm), chunk):
+                data = self._pcm[start : start + chunk]
+                yield rtc.AudioFrame(data, self._sample_rate, 1, len(data) // 2)
+            if self._failure is not None:
+                raise self._failure
+            if self._staying_open:
+                await asyncio.Event().wait()
+        finally:
+            self.closed = True
