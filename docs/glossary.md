@@ -62,7 +62,9 @@ Si aparece un concepto nuevo, se agrega aquí antes de usarlo.
 | `CeremonyContext` | Contexto de la ceremonia | Lo que el worker necesita saber antes de entrar a la sala. Lleva el `tenant` de la ceremonia, con el que el worker elige el realm en el que se autentica |
 | `CeremonyResult` | Resultado de la ceremonia | Lo que el worker entrega a la API al cerrar: la transcripción atribuida y los eventos |
 | `CeremonyEvent` | Evento de la ceremonia | Algo que pasó en la ceremonia, con su instante UTC y, si es de un participante, su `user_id`. Su tipo (`CeremonyEventType`) es uno de `ceremony_started`, `turn_started`, `turn_ended`, `degraded` y `ceremony_closed` |
-| `Roster` | Roster | Lista ordenada de los participantes convocados y su rol |
+| `Roster` | Roster | Lista ordenada de los participantes convocados y su rol. Es contra lo que el agente valida cada control de la sala (AGI-65) |
+| Room control (`Control`) | Control de la sala | Lo que una persona le pide a Agilina desde la sala: `start_daily`, `end_turn`, `end_ceremony` o `modal_response`. Viaja como RPC al agente (`agilina.control`), nunca por la API; el emisor es la identidad firmada por LiveKit. El agente responde aceptado o rechazado con un motivo (`not_in_roster`, `role_not_allowed`…) ([protocolo de la sala](protocolo-sala.md)) |
+| `CeremonyState` (`ceremony_state`) | Estado de la ceremonia (en la sala) | La foto que el agente manda por el tema `agilina.ceremony`: la fase (`waiting`, `in_progress`, `closed`, `degraded`) y de quién es el turno. No es `CeremonyStatus` (el de la API) ni el estado de Agilina (`agilina.state`) |
 | Turn | Turno | El momento en que un participante habla; los turnos siguen un orden fijo |
 | `turn_order` | Orden de turno | Posición del participante en la ronda, desde 1 |
 | Silence threshold | Umbral de silencio (X) | Segundos de silencio tras los que Agilina pregunta |

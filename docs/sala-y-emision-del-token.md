@@ -29,7 +29,7 @@ LiveKit rechaza el token. La web nunca guarda ni reutiliza un token.
 {"room_name": "acme-3f2c9a1e-8d4b-4c7a-9e21-5b6f0d1a2c3e", "token": "eyJhbGciOi…", "expires_at": "2026-10-20T16:15:00Z", "livekit_url": "wss://agilina.livekit.cloud"}
 ```
 
-Tres requisitos que el endpoint debe cumplir para que la sala funcione como está escrita:
+Cuatro requisitos que el endpoint debe cumplir para que la sala funcione como está escrita:
 
 1. **La respuesta trae `livekit_url`.** La web no tiene ninguna variable ni credencial de LiveKit
    (DoD de AGI-60): la dirección del servidor llega con el token.
@@ -42,6 +42,9 @@ Tres requisitos que el endpoint debe cumplir para que la sala funcione como est�
    para no emitirlo antes de tiempo); fuera de la ventana responde `409 daily_not_open`.
 3. **El nombre de la sala sale de `room_name_for(tenant, ceremony_id)`**
    ([room_name.py](../shared/src/agilina_shared/room_name.py)), el que el worker sabe leer.
+4. **El token permite publicar datos** (`canPublishData: true`, AGI-65): los controles de la sala
+   son un RPC al agente sobre el canal de datos ([protocolo-sala.md](protocolo-sala.md)). Solo puede
+   publicar audio del micrófono (`canPublishSources: ["microphone"]`).
 
 ### `GET /v1/teams/{team_id}/dailies/current/participants`
 
