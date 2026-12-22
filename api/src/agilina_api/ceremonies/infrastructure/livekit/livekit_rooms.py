@@ -78,7 +78,10 @@ class LiveKitRooms(Rooms):
                     "canPublish": True,
                     "canPublishSources": ["microphone"],
                     "canSubscribe": True,
-                    "canPublishData": False,  # LiveKit allows data unless told otherwise
+                    # Room controls are a LiveKit RPC to the agent, which rides on the data
+                    # channel (AGI-65). Whatever a person publishes on another topic the room
+                    # ignores: it only takes the ceremony state from an agent.
+                    "canPublishData": True,
                 },
             }
         )
