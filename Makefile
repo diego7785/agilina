@@ -22,7 +22,7 @@ WEB_RW    := $(COMPOSE) run --rm --no-deps --build -u "$(HOST_UID):$(HOST_GID)" 
              -v "$(CURDIR)/web:/app" -v /app/node_modules web
 PYPACKAGES := shared/src api/src agent/src
 
-.PHONY: help env up infra down restart ps logs migrate migration stt stt-model-check gpu agent \
+.PHONY: help env up infra down restart ps logs migrate migration jobs stt stt-model-check gpu agent \
         lint format typecheck arch test test-python test-integration test-keycloak test-web test-e2e coverage verify \
         invite keycloak-orphan mail-test lock hooks keycloak-admin keycloak-reset keycloak-theme tenant-add tenants-dev tenant-realms migration-platform credentials clean
 
@@ -153,6 +153,11 @@ invite: env ## Create a team and invite its first admin: make invite tenant=acme
 		--tenant "$(tenant)" --email "$(email)" --name "$(name)" \
 		$(if $(team),--team "$(team)",--team-id "$(team_id)") \
 		$(if $(lang),--lang "$(lang)",) $(if $(role),--role "$(role)",)
+
+# -------------------------------------------------------------- Scheduler ---
+jobs: env ## The state of the scheduler's jobs: make jobs [status=pending|running|completed|failed] [job=<id>] [limit=50]
+	$(COMPOSE) run --rm --build api python -m agilina_api.bootstrap.jobs \
+		$(if $(status),--status "$(status)",) $(if $(job),--job "$(job)",) $(if $(limit),--limit "$(limit)",)
 
 # ------------------------------------------------------------------ Email ---
 mail-test: env ## Send a test email with the configured SMTP: make mail-test to=you@example.com [lang=en]
