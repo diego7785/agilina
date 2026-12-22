@@ -26,6 +26,13 @@ from tests.api.builders.identity_commands import (
     RequestNewInvitationBuilder,
 )
 from tests.api.builders.invitation import InvitationBuilder
+from tests.api.builders.scheduling import (
+    JOB_ID,
+    TASK,
+    JobRunRecordBuilder,
+    JobRunViewBuilder,
+    JobSpecBuilder,
+)
 from tests.api.builders.sprint import SprintBuilder
 from tests.api.builders.team import TeamBuilder
 from tests.api.builders.team_commands import (
@@ -38,6 +45,11 @@ from tests.api.builders.tenant import TenantBuilder
 from tests.api.builders.user import AppUserBuilder
 
 __all__ = [
+    "JOB_ID",
+    "TASK",
+    "JobRunRecordBuilder",
+    "JobRunViewBuilder",
+    "JobSpecBuilder",
     "AUDIENCE",
     "DAILY_LOCAL_TIME",
     "DAILY_TIME",

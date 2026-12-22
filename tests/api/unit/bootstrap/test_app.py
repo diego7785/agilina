@@ -24,7 +24,13 @@ class _Scheduler:
 @pytest.fixture
 def scheduler(monkeypatch) -> _Scheduler:
     chosen = _Scheduler()
-    monkeypatch.setattr(app_module, "create_scheduler", lambda settings: chosen)
+
+    async def start_scheduler(settings, platform_sessions, clock) -> _Scheduler:
+        assert platform_sessions is not None  # the catalog, where the jobs and their log live
+        chosen.start()
+        return chosen
+
+    monkeypatch.setattr(app_module, "start_scheduler", start_scheduler)
     return chosen
 
 

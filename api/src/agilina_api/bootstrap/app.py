@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from agilina_api import __version__
+from agilina_api.bootstrap.scheduling import start_scheduler
 from agilina_api.bootstrap.tenants import TenantContainers, from_container
 from agilina_api.ceremonies.presentation.http import dailies_router
 from agilina_api.ceremonies.presentation.http import dependencies as ceremonies_dependencies
@@ -26,7 +27,6 @@ from agilina_api.shared.infrastructure.database.session import (
 )
 from agilina_api.shared.infrastructure.database_probe import SqlDatabaseProbe
 from agilina_api.shared.infrastructure.logging_setup import configure_logging, get_logger
-from agilina_api.shared.infrastructure.scheduler import create_scheduler
 from agilina_api.shared.infrastructure.settings import get_settings
 from agilina_api.shared.infrastructure.tenancy.sql_tenant_directory import SqlTenantDirectory
 from agilina_api.shared.presentation.http import health_router, tenancy_router
@@ -77,8 +77,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     scheduler = None
     try:
-        scheduler = create_scheduler(settings)
-        scheduler.start()
+        scheduler = await start_scheduler(settings, app.state.platform_sessions, SystemClock())
         app.state.scheduler = scheduler
         logger.info("Scheduler started")
     except Exception as error:  # running without a scheduler is degradation, not a crash
@@ -125,11 +124,12 @@ def create_app() -> FastAPI:
     )
 
     # Wiring: presentation declares what it needs, this is where it is provided.
-    # The platform's catalog: which tenants exist (and, further on, the scheduler's jobs).
+    # The platform's catalog: which tenants exist, and the scheduler's jobs and their log.
     platform_engine = create_engine_for(settings.platform_dsn)
     platform_sessions = create_session_factory(platform_engine)
     tenants = SqlTenantDirectory(platform_sessions, SystemClock())
     app.state.platform_engine = platform_engine
+    app.state.platform_sessions = platform_sessions
     app.state.tenant_containers = TenantContainers(settings)
 
     liveness = GetLiveness(__version__, settings.environment)

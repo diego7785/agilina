@@ -59,6 +59,11 @@ class Settings(BaseSettings):
     tenant_db_prefix: str = "agilina_"
     """The database of a tenant is this prefix and its slug (``agilina_acme``)."""
 
+    # ----------------------------------------------------------- scheduler --
+    scheduler_heartbeat_cron: str = "0 6 * * *"
+    """When the scheduler's test job runs: a crontab of five fields, in UTC (AGI-55). For a
+    demo, ``*/2 * * * *`` makes it run every two minutes."""
+
     # ------------------------------------------------------------ keycloak --
     keycloak_url: str = "http://localhost:8080"
     tenant_realm_prefix: str = "agilina-"

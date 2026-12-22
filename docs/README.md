@@ -13,6 +13,7 @@ en el espacio del proyecto y se enlazan desde aquí.
 | [contrato-worker-api.md](contrato-worker-api.md) | Las dos operaciones que cruzan la frontera entre el worker y la API |
 | [ciclo-de-vida-del-agente.md](ciclo-de-vida-del-agente.md) | Cómo Agilina entra a la sala, saluda y espera sin transcribir, su estado para la web y por qué hay una sola copia del agente por entorno |
 | [protocolo-sala.md](protocolo-sala.md) | Los controles de la sala (RPC al agente) y el estado de la ceremonia (canal de datos): mensajes, versión, roles y motivos de rechazo |
+| [planificador.md](planificador.md) | Los trabajos en segundo plano: estados de cada intento, política de reintentos, qué pasa al reiniciar, cómo agregar una tarea y `make jobs` |
 | [sala-y-emision-del-token.md](sala-y-emision-del-token.md) | Lo que la sala de la daily (AGI-60) espera del endpoint del token (AGI-59) y cómo se prueba contra LiveKit |
 | [github.md](github.md) | Configuración del repositorio: protección de `main`, revisión y etiquetas |
 | [adr/](adr/) | Decisiones arquitectónicas que se toman de aquí en adelante |
