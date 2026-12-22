@@ -2,6 +2,8 @@ import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { of, Subject } from 'rxjs';
 
+import { Notifier } from '@core/notifications/notifier';
+import { provideTestI18n } from '@testing/i18n';
 import {
   aDailyParticipant,
   aPresence,
@@ -30,6 +32,7 @@ describe('RoomFacade', () => {
     invited = new FakeDailyParticipantsPort();
     TestBed.configureTestingModule({
       providers: [
+        provideTestI18n(),
         RoomFacade,
         { provide: DailyParticipantsPort, useValue: invited },
         { provide: RoomAccessPort, useValue: access },
@@ -690,6 +693,99 @@ describe('RoomFacade', () => {
       expect(facade.status()).toBe('connecting');
       expect(room.connected).toEqual([]);
       expect(room.microphoneRequests).toBe(0);
+    });
+  });
+
+  describe('the room protocol (AGI-65)', () => {
+    function notices(): { kind: string; message: string }[] {
+      return TestBed.inject(Notifier)
+        .notifications()
+        .map(({ kind, message }) => ({ kind, message }));
+    }
+
+    async function joined(): Promise<void> {
+      invited.participants = [aDailyParticipant('ana', 'Ana Pérez')];
+      facade.join('atlas');
+      await settle();
+    }
+
+    it('knows no state of the ceremony until Agilina tells it', async () => {
+      await joined();
+
+      expect(facade.ceremony()).toBeNull();
+      expect(facade.currentTurn()).toBeNull();
+    });
+
+    it('applies each state Agilina sends, without entering again', async () => {
+      await joined();
+
+      room.emit({ kind: 'ceremony', state: { phase: 'waiting', turn: null } });
+      expect(facade.ceremony()).toEqual({ phase: 'waiting', turn: null });
+      expect(facade.currentTurn()).toBeNull();
+
+      room.emit({ kind: 'ceremony', state: { phase: 'in_progress', turn: 'ana' } });
+      expect(facade.currentTurn()).toBe('Ana Pérez');
+      expect(room.connected.length).toBe(1);
+    });
+
+    it('has an empty name for a turn of someone the room does not know', async () => {
+      await joined();
+
+      room.emit({ kind: 'ceremony', state: { phase: 'in_progress', turn: 'stranger' } });
+
+      expect(facade.currentTurn()).toBe('');
+    });
+
+    it('forgets the state when the connection is lost and when it tries again', async () => {
+      await joined();
+      room.emit({ kind: 'ceremony', state: { phase: 'in_progress', turn: 'ana' } });
+
+      room.emit({ kind: 'lost' });
+      expect(facade.ceremony()).toBeNull();
+
+      room.emit({ kind: 'ceremony', state: { phase: 'in_progress', turn: 'ana' } });
+      facade.retry();
+      await settle();
+      expect(facade.ceremony()).toBeNull();
+    });
+
+    it('sends a control and shows no toast when Agilina accepts it', async () => {
+      await joined();
+
+      const outcome = await facade.sendControl({ type: 'start_daily' });
+
+      expect(room.controls).toEqual([{ type: 'start_daily' }]);
+      expect(outcome).toEqual({ outcome: 'accepted' });
+      expect(notices()).toEqual([]);
+    });
+
+    it('says with a toast why a control was not carried out', async () => {
+      await joined();
+      const reasons = {
+        not_in_roster: 'No estás en la lista de participantes de esta reunión.',
+        role_not_allowed: 'Tu rol no permite esta acción.',
+        not_available: 'Esta acción todavía no está disponible.',
+        no_facilitation: 'Agilina no está facilitando esta reunión.',
+        agent_unavailable: 'Agilina no respondió. Inténtalo de nuevo.',
+        invalid_message: 'Agilina no entendió la acción. Actualiza la página.',
+        unsupported_version: 'Agilina no entendió la acción. Actualiza la página.',
+      } as const;
+
+      for (const [reason, message] of Object.entries(reasons)) {
+        TestBed.inject(Notifier)
+          .notifications()
+          .forEach((notice) => {
+            TestBed.inject(Notifier).dismiss(notice.id);
+          });
+        room.controlAnswer = { outcome: 'rejected', reason: reason as keyof typeof reasons };
+
+        const outcome = await facade.sendControl({ type: 'end_ceremony' });
+
+        expect(outcome).toEqual({ outcome: 'rejected', reason } as never);
+        expect(notices())
+          .withContext(reason)
+          .toEqual([{ kind: 'error', message }]);
+      }
     });
   });
 });

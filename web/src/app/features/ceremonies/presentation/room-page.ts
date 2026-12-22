@@ -17,6 +17,7 @@ import { isRetriable } from '../domain/room-failure';
  * without a microphone stays as a listener. In the room it shows the status of Agilina, whose
  * turn it is, the participants and the actions (AGI-61), marks who is speaking and announces it
  * to a screen reader. If Agilina could not join, it says so and the meeting goes on without her.
+ * Whose turn it is follows the state Agilina sends, without reloading (AGI-65).
  * Leaving the page leaves the room.
  */
 @Component({
@@ -51,6 +52,12 @@ export class RoomPage implements OnInit {
   protected readonly agilinaText = this.facade.agilinaText;
   private readonly unknownName = translateSignal('ceremonies.room.participants.unknown');
   private readonly agilinaName = translateSignal('ceremonies.room.agilina.name');
+  private readonly noTurn = translateSignal('ceremonies.room.turn.none');
+  /** Whose turn it is, as Agilina tells it; «Sin turno activo» while nobody has it. */
+  protected readonly turnLabel = computed(() => {
+    const name = this.facade.currentTurn();
+    return name === null ? this.noTurn() : name || this.unknownName();
+  });
   /** Who is speaking now, for a screen reader: the rows that speak, then Agilina; empty if nobody. */
   protected readonly speakingNames = computed(() => {
     const names = this.participants()

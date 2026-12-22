@@ -1,5 +1,12 @@
 import { TestBed } from '@angular/core/testing';
-import { ConnectionError, DisconnectReason, type Room, RoomEvent, Track } from 'livekit-client';
+import {
+  ConnectionError,
+  DisconnectReason,
+  type Room,
+  RoomEvent,
+  RpcError,
+  Track,
+} from 'livekit-client';
 
 import { Logger } from '@core/logging/logger';
 import { FakeLogger } from '@testing/fake-logger';
@@ -33,7 +40,16 @@ class FakeRoom {
   audioStarts = 0;
   disconnects = 0;
   readonly remoteParticipants = new Map<string, FakeParticipant>();
+  readonly rpcCalls: unknown[] = [];
+  rpcAnswer = '{"v":1,"outcome":"accepted"}';
+  rpcFailure: Error | null = null;
   readonly localParticipant = {
+    performRpc: (params: unknown): Promise<string> => {
+      this.rpcCalls.push(params);
+      return this.rpcFailure === null
+        ? Promise.resolve(this.rpcAnswer)
+        : Promise.reject(this.rpcFailure);
+    },
     identity: 'eva',
     isAgent: false,
     isMicrophoneEnabled: false,
@@ -706,6 +722,123 @@ describe('LiveKitRoomAdapter', () => {
 
       await adapter.muteMicrophone(true);
       expect(room().microphoneEnabled).toBeFalse();
+    });
+  });
+
+  describe('the room protocol (AGI-65)', () => {
+    const encoder = new TextEncoder();
+    const waiting = '{"v":1,"type":"ceremony_state","phase":"waiting","turn":null}';
+    const agilina = {
+      identity: 'agilina',
+      isAgent: true,
+      isMicrophoneEnabled: true,
+      attributes: {},
+    };
+    const ana = { identity: 'ana', isAgent: false, isMicrophoneEnabled: true, attributes: {} };
+
+    function ceremonyChanges(): RoomChange[] {
+      return changes.filter((change) => change.kind === 'ceremony');
+    }
+
+    beforeEach(async () => {
+      await adapter.connect(anAccess());
+    });
+
+    it('applies the state of the ceremony an agent publishes on its topic', () => {
+      const inTurn = '{"v":1,"type":"ceremony_state","phase":"in_progress","turn":"ana"}';
+
+      room().emit(RoomEvent.DataReceived, encoder.encode(waiting), agilina, 0, 'agilina.ceremony');
+      room().emit(RoomEvent.DataReceived, encoder.encode(inTurn), agilina, 0, 'agilina.ceremony');
+
+      expect(ceremonyChanges()).toEqual([
+        { kind: 'ceremony', state: { phase: 'waiting', turn: null } },
+        { kind: 'ceremony', state: { phase: 'in_progress', turn: 'ana' } },
+      ]);
+    });
+
+    it('ignores a person who publishes on the topic of the ceremony, and logs it', () => {
+      room().emit(RoomEvent.DataReceived, encoder.encode(waiting), ana, 0, 'agilina.ceremony');
+      room().emit(
+        RoomEvent.DataReceived,
+        encoder.encode(waiting),
+        undefined,
+        0,
+        'agilina.ceremony',
+      );
+
+      expect(ceremonyChanges()).toEqual([]);
+      expect(logger.entries.filter((e) => e.message === 'Ceremony message ignored').length).toBe(2);
+    });
+
+    it('ignores other topics and what it does not understand', () => {
+      const modal = '{"v":1,"type":"modal","modal_id":"m-1","kind":"still_talking"}';
+
+      room().emit(RoomEvent.DataReceived, encoder.encode(waiting), agilina, 0, 'chat');
+      room().emit(RoomEvent.DataReceived, encoder.encode(waiting), agilina, 0, undefined);
+      room().emit(RoomEvent.DataReceived, encoder.encode(modal), agilina, 0, 'agilina.ceremony');
+
+      expect(ceremonyChanges()).toEqual([]);
+    });
+
+    it('sends a control to the agent as an RPC and reads its answer', async () => {
+      room().arrive('ana');
+      room().arrive('agilina', true);
+      room().rpcAnswer = '{"v":1,"outcome":"rejected","reason":"role_not_allowed"}';
+
+      const outcome = await adapter.sendControl({ type: 'end_ceremony' });
+
+      expect(room().rpcCalls).toEqual([
+        {
+          destinationIdentity: 'agilina',
+          method: 'agilina.control',
+          payload: '{"v":1,"type":"end_ceremony"}',
+          responseTimeout: 8000,
+        },
+      ]);
+      expect(outcome).toEqual({ outcome: 'rejected', reason: 'role_not_allowed' });
+    });
+
+    it('without an agent in the room the control is not sent', async () => {
+      room().arrive('ana');
+
+      const outcome = await adapter.sendControl({ type: 'start_daily' });
+
+      expect(room().rpcCalls).toEqual([]);
+      expect(outcome).toEqual({ outcome: 'rejected', reason: 'agent_unavailable' });
+    });
+
+    it('without a room the control is not sent', async () => {
+      await adapter.disconnect();
+
+      expect(await adapter.sendControl({ type: 'start_daily' })).toEqual({
+        outcome: 'rejected',
+        reason: 'agent_unavailable',
+      });
+    });
+
+    it('a control nobody answers reads as the agent unavailable, and is logged', async () => {
+      room().arrive('agilina', true);
+      room().rpcFailure = new RpcError(1502, 'Response timeout');
+
+      const outcome = await adapter.sendControl({ type: 'start_daily' });
+
+      expect(outcome).toEqual({ outcome: 'rejected', reason: 'agent_unavailable' });
+      expect(logger.entries).toContain(
+        jasmine.objectContaining({
+          message: 'Room control not answered',
+          context: { control: 'start_daily', failure: 1502 },
+        }),
+      );
+    });
+
+    it('any other failure of the RPC reads the same way', async () => {
+      room().arrive('agilina', true);
+      room().rpcFailure = new TypeError('boom');
+
+      expect(await adapter.sendControl({ type: 'end_turn' })).toEqual({
+        outcome: 'rejected',
+        reason: 'agent_unavailable',
+      });
     });
   });
 

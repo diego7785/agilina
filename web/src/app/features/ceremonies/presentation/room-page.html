@@ -217,7 +217,9 @@
           {{ t('turn.title') }}
         </h2>
         <!-- A live region from the start, so that a screen reader announces each new turn. -->
-        <p class="font-display text-xl font-bold" aria-live="polite">{{ t('turn.none') }}</p>
+        <p class="font-display text-xl font-bold" aria-live="polite" data-testid="room-turn-name">
+          {{ turnLabel() }}
+        </p>
       </section>
     </div>
 

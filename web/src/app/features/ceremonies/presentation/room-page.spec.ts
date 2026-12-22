@@ -690,4 +690,38 @@ describe('RoomPage', () => {
       expect(page.querySelector('[data-testid="audio-blocked"]')).toBeNull();
     });
   });
+
+  // ---------------------------------------------- the state of the ceremony (AGI-65) --
+  describe('the state of the ceremony', () => {
+    it('shows whose turn it is as Agilina tells it, without reloading', async () => {
+      invited.participants = [aDailyParticipant('ana', 'Ana Pérez')];
+      const page = await open();
+      expect(text(page, 'room-turn-name')).toBe('Sin turno activo');
+
+      room.emit({ kind: 'ceremony', state: { phase: 'in_progress', turn: 'ana' } });
+      await settle();
+      expect(text(page, 'room-turn-name')).toBe('Ana Pérez');
+
+      room.emit({ kind: 'ceremony', state: { phase: 'closed', turn: null } });
+      await settle();
+      expect(text(page, 'room-turn-name')).toBe('Sin turno activo');
+    });
+
+    it('names a turn of someone it does not know as a participant', async () => {
+      const page = await open();
+
+      room.emit({ kind: 'ceremony', state: { phase: 'in_progress', turn: 'stranger' } });
+      await settle();
+
+      expect(text(page, 'room-turn-name')).toBe('Participante');
+    });
+
+    it('keeps the turn in a live region, so a screen reader announces it', async () => {
+      const page = await open();
+
+      expect(page.querySelector('[data-testid="room-turn-name"]')?.getAttribute('aria-live')).toBe(
+        'polite',
+      );
+    });
+  });
 });
