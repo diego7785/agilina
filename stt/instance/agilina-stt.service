@@ -1,0 +1,21 @@
+# Transcription service of Agilina on the GPU instance: installed by `stt/gpu.sh deploy`.
+# Start: bring speaches up and warm the model (boot.sh). Stop (any shutdown, ours or the
+# console's): write the session and its cost in /var/lib/agilina-stt/sessions.csv.
+[Unit]
+Description=Agilina transcription service (speaches on the GPU)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/opt/agilina-stt/stt.env
+ExecStart=/opt/agilina-stt/instance/boot.sh
+ExecStop=/usr/bin/python3 /opt/agilina-stt/instance/watchdog.py end-session
+# The first boot downloads the image and the model.
+TimeoutStartSec=30min
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

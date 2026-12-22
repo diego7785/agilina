@@ -22,7 +22,7 @@ WEB_RW    := $(COMPOSE) run --rm --no-deps --build -u "$(HOST_UID):$(HOST_GID)" 
              -v "$(CURDIR)/web:/app" -v /app/node_modules web
 PYPACKAGES := shared/src api/src agent/src
 
-.PHONY: help env up infra down restart ps logs migrate migration stt stt-model-check agent \
+.PHONY: help env up infra down restart ps logs migrate migration stt stt-model-check gpu agent \
         lint format typecheck arch test test-python test-integration test-keycloak test-web test-e2e coverage verify \
         invite keycloak-orphan mail-test lock hooks keycloak-admin keycloak-reset keycloak-theme tenant-add tenants-dev tenant-realms migration-platform credentials clean
 
@@ -179,6 +179,11 @@ agent: env stt-model-check ## Start the agent worker and register it in LiveKit 
 		echo "AGILINA_LIVEKIT_API_SECRET in .env, then run make agent again."; exit 1; }
 	$(COMPOSE) --profile voice up -d --build stt agent
 	@echo "Agent started. Check that it registered: make logs s=agent"
+
+# The GPU instance of the transcription service in AWS (stt/README.md). Runs on your machine,
+# not in a container: it needs the AWS CLI v2, ssh and rsync, and its settings in stt/gpu.env.
+gpu: ## Operate the transcription GPU in AWS: make gpu c=status|start|stop|tunnel|sessions|deploy|create|budget
+	@./stt/gpu.sh $(c)
 
 # ---------------------------------------------------------------- Quality ---
 lint: env ## Static analysis of Python and the web
