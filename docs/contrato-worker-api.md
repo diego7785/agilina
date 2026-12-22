@@ -71,6 +71,79 @@ Las dos rutas comparten los errores de toda ruta con tenant, con el formato
 que cualquier `403`), `422 validation_error` y `500 internal_error`. El detalle
 de cada ruta está en [api.md](api.md).
 
+## Atribución por hablante (AGI-67)
+
+Cada segmento dice quién lo dijo. La atribución se resuelve por la pista de
+audio de LiveKit, no por diarización acústica
+([AD-15](adr/0001-0020-decisiones-del-sprint-0.md)): cada participante
+publica su propio micrófono y el worker lo transcribe aparte
+([ciclo de vida del agente](ciclo-de-vida-del-agente.md#10-transcripción-en-vivo-agi-120)).
+
+- **La identidad es la del token.** El `room_identity` de un segmento es la
+  identidad de la pista de la que salió el audio, que LiveKit tomó del token
+  firmado por la API (`str(user_id)`). El `user_id` sale del roster por esa
+  identidad. El texto nunca se lee para atribuir: si alguien dice en voz alta
+  el nombre de otra persona, el segmento sigue siendo de quien habló.
+- **Habla solapada.** Si dos o más personas hablan a la vez, cada pista da sus
+  propios segmentos, con sus propios `start_ms` y `end_ms` en la línea de
+  tiempo común. Los intervalos de personas distintas pueden cruzarse; nada los
+  recorta ni los une.
+- **Empates.** Dos segmentos con el mismo `start_ms` y el mismo `end_ms` se
+  ordenan por `room_identity`, así que el orden no depende de cuál texto llegó
+  primero.
+
+El ticket nombra los campos con otros términos. El contrato no los renombra ni
+cambia `CONTRACT_VERSION`; esta es la equivalencia:
+
+| Término del ticket | Campo del contrato (`TranscriptSegment`) | Qué es |
+| --- | --- | --- |
+| `participant_id` | `user_id` | El usuario que dijo el segmento, participante del sprint |
+| — | `room_identity` | La identidad de la pista en la sala; siempre `str(user_id)` |
+| `started_at` | `start_ms` | Inicio de la voz, en milisegundos desde `CeremonyResult.started_at` |
+| `ended_at` | `end_ms` | Fin de la voz, en la misma base; `end_ms >= start_ms` |
+
+No hay que confundir el `started_at` del ticket con el `started_at` del
+`CeremonyResult`: este es el instante UTC en que inició la daily, la base de
+tiempo de todos los segmentos.
+
+## La transcripción guardada
+
+La API guarda cada segmento de un resultado recibido como una fila de
+`transcript_segment`, en la base del tenant y en la misma transacción que
+`ceremony_result` y `ceremony_event`. El esquema está en la migración inicial
+de los tenants (`api/migrations/tenant/versions/20261006_0001_tenant_schema.py`).
+
+| Columna | Tipo | Qué guarda |
+| --- | --- | --- |
+| `id` | `UUID` | Identificador de la fila, generado por la API al guardar (el valor por defecto `gen_random_uuid()` de la columna no se usa) |
+| `ceremony_id` | `UUID` | La ceremonia del resultado |
+| `team_id` | `UUID` | El equipo de la ceremonia |
+| `position` | `INTEGER` | El lugar del segmento en la lista que entregó el worker, desde 0 |
+| `user_id` | `UUID` | Quién lo dijo (el `user_id` del segmento) |
+| `text` | `TEXT` | El texto final |
+| `start_ms` | `INTEGER` | Inicio, en milisegundos desde `ceremony_result.started_at` |
+| `end_ms` | `INTEGER` | Fin, en la misma base |
+
+- **Restricciones.** `UNIQUE (ceremony_id, position)`, `position >= 0`,
+  `end_ms >= start_ms`, y la clave foránea `(ceremony_id, team_id)` hacia
+  `ceremony_result`, con `ON DELETE CASCADE`. Nada impide que los intervalos de
+  dos filas se crucen: así queda el habla solapada.
+- **Quién lo dijo.** Que `user_id` sea participante del sprint lo valida la
+  aplicación al recibir el resultado (si no, `422 validation_error` con
+  `reason` `not_a_participant`); la base no tiene clave foránea hacia el
+  usuario.
+- **`room_identity` no se guarda.** Es `str(user_id)` por regla (ver
+  [Reglas](#reglas)), así que `user_id` basta para conservar la atribución.
+- **Orden.** `position` es el orden de la lista del worker: por `start_ms`,
+  después `end_ms` y `room_identity`. Para leer la transcripción en orden se
+  ordena por `position`.
+- **Base de tiempo.** `ceremony_result.started_at`, el instante UTC en que
+  inició la daily. El instante de un segmento es
+  `started_at + start_ms` milisegundos.
+- **Lectura.** Todavía no hay una ruta que devuelva la transcripción guardada.
+- **Retención.** Cuánto se conservan las transcripciones está **por decidir**.
+  Son datos personales: no van a los registros ni entrenan modelos.
+
 ## Reglas
 
 - **Autenticación.** El worker se autentica como servicio, con credenciales de
