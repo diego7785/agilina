@@ -27,6 +27,14 @@ from tests.api.doubles.identity import (
 )
 from tests.api.doubles.keycloak import JWKS_URL, FakeRealmKeys
 from tests.api.doubles.mail import FakeMailer, FakeRenderer
+from tests.api.doubles.scheduling import (
+    FakeJobRunQueries,
+    FakeJobScheduler,
+    FakeTaskCatalog,
+    InMemoryJobRunLog,
+    LoggedRun,
+    RecordingTask,
+)
 from tests.api.doubles.teams import (
     FakeActiveSprints,
     FakeMemberContacts,
@@ -41,6 +49,12 @@ from tests.api.doubles.teams import (
 from tests.api.doubles.tenancy import FakeTenantDirectory
 
 __all__ = [
+    "FakeJobRunQueries",
+    "FakeJobScheduler",
+    "FakeTaskCatalog",
+    "InMemoryJobRunLog",
+    "LoggedRun",
+    "RecordingTask",
     "FakeActiveSprints",
     "FakeAuthenticatedUsers",
     "FakeAuthenticatedWorkers",

@@ -483,7 +483,7 @@ def test_the_migrations_go_down_and_up_again_cleanly(admin_dsn: str):
         drop_database(admin_dsn, name)
 
 
-def test_the_catalog_migration_creates_the_tenant_table_and_goes_back_cleanly(admin_dsn: str):
+def test_the_catalog_migration_creates_its_tables_and_goes_back_cleanly(admin_dsn: str):
     name = f"agilina_it_{uuid.uuid4().hex[:12]}"
     url = make_url(admin_dsn).set(database=name).render_as_string(hide_password=False)
     ensure_database(admin_dsn, name)
@@ -492,11 +492,33 @@ def test_the_catalog_migration_creates_the_tenant_table_and_goes_back_cleanly(ad
         engine = create_engine(url)
         with engine.connect() as connection:
             columns = {c["name"] for c in inspect(connection).get_columns("tenant")}
+            job_run = {c["name"] for c in inspect(connection).get_columns("job_run")}
         assert columns == {"slug", "display_name", "language", "status", "created_at"}
+        assert job_run == {
+            "id",
+            "job_id",
+            "task",
+            "tenant",
+            "attempt",
+            "max_attempts",
+            "status",
+            "scheduled_for",
+            "started_at",
+            "finished_at",
+            "error",
+            "retry_at",
+            "payload",
+            "created_at",
+        }
 
         command.downgrade(alembic_config("platform", url), "base")
         with engine.connect() as connection:
-            assert "tenant" not in inspect(connection).get_table_names()
+            assert not {"tenant", "job_run"} & set(inspect(connection).get_table_names())
+            enums = {
+                r[0]
+                for r in connection.execute(text("SELECT typname FROM pg_type WHERE typtype='e'"))
+            }
+            assert not {"tenant_status", "job_run_status"} & enums
         engine.dispose()
     finally:
         drop_database(admin_dsn, name)
@@ -524,3 +546,30 @@ async def test_the_catalog_refuses_a_language_the_product_does_not_speak(
             await connection.execute(
                 text("INSERT INTO tenant (slug, display_name, language) VALUES ('ab', 'Ab', 'fr')")
             )
+
+
+_JOB_RUN = text(
+    "INSERT INTO job_run (id, job_id, task, tenant, attempt, max_attempts, status, "
+    "scheduled_for, error, retry_at) VALUES (gen_random_uuid(), 'tests.job', 'tests.task', "
+    ":tenant, :attempt, 3, :status, now(), :error, :retry_at)"
+)
+
+
+@pytest.mark.parametrize(
+    ("row", "constraint"),
+    [
+        ({"attempt": 0}, "job_run_attempt_in_range"),
+        ({"attempt": 4}, "job_run_attempt_in_range"),
+        ({"error": "RuntimeError: boom"}, "job_run_error_only_when_failed"),
+        ({"status": "failed"}, "job_run_error_only_when_failed"),
+        ({"retry_at": date(2026, 12, 22)}, "job_run_retry_only_when_failed"),
+        ({"tenant": "initech"}, "job_run_tenant_fkey"),
+    ],
+)
+async def test_the_log_of_the_scheduler_refuses_an_attempt_that_cannot_be(
+    platform_engine: AsyncEngine, row: dict[str, object], constraint: str
+):
+    values = {"tenant": None, "attempt": 1, "status": "pending", "error": None, "retry_at": None}
+    with pytest.raises(IntegrityError, match=constraint):
+        async with platform_engine.begin() as connection:
+            await connection.execute(_JOB_RUN, {**values, **row})

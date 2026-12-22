@@ -1,16 +1,3 @@
-"""Background job scheduler.
-
-Agilina needs fixed-time triggers (reminder before the daily, morning
-reminder, retention cleanup) and the deferred Slack reply, which requires
-answering in under three seconds and doing the work afterwards. That is a
-scheduler, not a broker: the guarantee needed is surviving a restart, not
-distributing load (AD-08).
-
-The store lives in the same database as the domain, so a restart does not lose
-jobs. It runs inside the API process with a declared single replica; if the
-deployment grew, the persisted store allows adding per-job locking.
-"""
-
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
@@ -20,6 +7,15 @@ from agilina_api.shared.infrastructure.settings import Settings
 logger = get_logger(__name__)
 
 JOBS_TABLE = "scheduled_jobs"
+
+JOB_DEFAULTS = {
+    # A job whose time passed while the API was down runs when it comes back, however late:
+    # the guarantee of the story is that a pending job survives a restart (AGI-55).
+    "misfire_grace_time": None,
+    # A recurring job that missed several runs while down runs once, not once per miss.
+    "coalesce": True,
+    "max_instances": 1,
+}
 
 
 def create_scheduler(settings: Settings) -> AsyncIOScheduler:
@@ -35,6 +31,7 @@ def create_scheduler(settings: Settings) -> AsyncIOScheduler:
     store = SQLAlchemyJobStore(url=settings.platform_dsn, tablename=JOBS_TABLE)
     scheduler = AsyncIOScheduler(
         jobstores={"default": store},
+        job_defaults=JOB_DEFAULTS,
         timezone="UTC",  # Everything is stored and operated in UTC; the zone is the browser's.
     )
     logger.info("Scheduler created with its store in %s", JOBS_TABLE)

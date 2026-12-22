@@ -24,6 +24,7 @@ from sqlalchemy.pool import NullPool
 
 from agilina_api.shared.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
 from agilina_api.shared.infrastructure.migrations import drop_database, ensure_database, migrate
+from agilina_api.shared.infrastructure.scheduler import JOBS_TABLE
 from agilina_api.shared.infrastructure.settings import Settings, get_settings
 
 TABLES = (
@@ -112,6 +113,20 @@ async def ecomoda_engine(platform_databases: PlatformDatabases) -> AsyncIterator
 async def platform_engine(platform_databases: PlatformDatabases) -> AsyncIterator[AsyncEngine]:
     engine = create_async_engine(platform_databases.settings.platform_dsn, poolclass=NullPool)
     yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+async def scheduler_catalog(
+    platform_databases: PlatformDatabases,
+) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """Sessions of the catalog, with the log of the scheduler empty and no job stored (the
+    scheduler creates its own table again when it starts)."""
+    engine = create_async_engine(platform_databases.settings.platform_dsn, poolclass=NullPool)
+    async with engine.begin() as connection:
+        await connection.execute(text("TRUNCATE job_run"))
+        await connection.execute(text(f"DROP TABLE IF EXISTS {JOBS_TABLE}"))
+    yield async_sessionmaker(engine, expire_on_commit=False)
     await engine.dispose()
 
 

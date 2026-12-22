@@ -172,6 +172,19 @@ forbidden_modules = ["fastapi", "sqlalchemy", "pydantic", "httpx", "apscheduler"
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
+name = "API: the use cases do not know the scheduler library"
+type = "forbidden"
+# A use case schedules through the JobScheduler port (AGI-55); APScheduler is an adapter.
+source_modules = [
+    "agilina_api.shared.application",
+    "agilina_api.ceremonies.application",
+    "agilina_api.identity.application",
+    "agilina_api.teams.application",
+]
+forbidden_modules = ["apscheduler"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
 name = "Agent: layers"
 type = "layers"
 layers = ["main", "presentation | infrastructure", "application", "domain"]
